@@ -1054,8 +1054,9 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
                 if (audioRows.size <= 1) PanelNote("这个视频只有一条音轨。")
             }
             PlayerPanel.EPISODES -> SidePanel("选集", { panel = null }) {
+                // 1.7.44：SidePanel 自己会滚。这里再套一层 verticalScroll 会在测量时抛「infinity maximum height」→ 一打开就闪退
                 val cur = player.currentMediaItemIndex
-                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Column {
                     queue.forEachIndexed { i, q ->
                         val pr = lib.progressOf(q.path)
                         PanelRow(q.title.removePrefix(item.title).trimStart(' ', '·'), when { pr?.watched == true -> "已看完"; pr != null -> "看到 ${(pr.ratio * 100).toInt()}%"; else -> null }, i == cur) {
@@ -1067,7 +1068,8 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
             }
             PlayerPanel.SETTINGS -> SidePanel("播放设置", { panel = null }) {
                 // 用户口述 2：原来 ⋯ 菜单里的功能都放到这里（倍速 / 清晰度 / 音轨 / 字幕 / 选集 / 画面比例 / 锁屏已搬到控制层上直接点）
-                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                // 1.7.44：不再套 verticalScroll（SidePanel 已经能滚，嵌套会闪退）
+                Column {
                     PanelRow("定时关闭", PlayerHints.sleepLabel(sleepMin, sleepEnd), false) { panel = null; sleepDialog = true }
                     PanelRow("画面比例", PlayerHints.fitLabel(fitMode), false) { fitMode = PlayerHints.nextFit(fitMode); applyFit(); hint = "画面比例：" + PlayerHints.fitLabel(fitMode) }
                     PanelRow("音量增强", VolumeBoost.label(boostLevel), false) {
