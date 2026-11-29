@@ -188,8 +188,11 @@ fun buildEntries(photos: List<Photo>, grouped: Boolean): List<Entry> {
 @Composable
 fun SkeletonGrid(columns: Int, top: Dp) {
     val b = shimmerBrush()
+    val slow = slowLoading()
     Column(Modifier.fillMaxSize().padding(top = top + 22.dp, start = 2.dp, end = 2.dp)) {
-        Box(Modifier.padding(start = 12.dp, bottom = 10.dp).size(110.dp, 16.dp).clip(RoundedCornerShape(6.dp)).background(b))
+        // 1.7.45（审计 P1-16）：骨架超过 8 秒，标题占位换成一句「还在加载」，让人知道没卡死（失败 / 超时由各页自己给出口）
+        if (slow) Text(SLOW_TEXT, style = MaterialTheme.typography.bodySmall, color = C.Sub, modifier = Modifier.padding(start = 12.dp, bottom = 10.dp))
+        else Box(Modifier.padding(start = 12.dp, bottom = 10.dp).size(110.dp, 16.dp).clip(RoundedCornerShape(6.dp)).background(b))
         repeat(7) {
             Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 repeat(columns) { Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(b)) }
@@ -197,6 +200,17 @@ fun SkeletonGrid(columns: Int, top: Dp) {
         }
     }
 }
+
+/** 1.7.45：骨架显示超过 [SLOW_MS] 后为真（进入组合时开始计时）。 */
+@Composable
+fun slowLoading(): Boolean {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(SLOW_MS); slow = true }
+    return slow
+}
+
+const val SLOW_MS = 8_000L
+const val SLOW_TEXT = "还在加载…网络可能较慢"
 
 @Composable
 fun StateMessage(icon: ImageVector, title: String, sub: String, action: String? = null, action2: String? = null, onAction2: (() -> Unit)? = null, onAction: (() -> Unit)? = null) {

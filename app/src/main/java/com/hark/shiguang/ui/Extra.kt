@@ -73,11 +73,11 @@ fun VideosTab(dav: Boolean, inPhotos: Boolean = false) {
                 header = { Column { Head(); Title("视频", "${vids.size} 个" + if (lib.scanning) " · 正在扫描…" else "") } })
         } else {
             val src = remember(NasAccounts.currentId, NasVideos.version) { NasVideos.get() }
-            LaunchedEffect(src) { if (!src.started) { src.started = true; src.next() } }
+            LaunchedEffect(src) { src.start() }
             val shown by remember(src) { derivedStateOf { MediaIsolation.version; Hidden.visible(MediaIsolation.fnVisible(src.photos.toList())) } }
             val entries by remember(src) { derivedStateOf { buildEntries(shown, true) } }
             when {
-                src.photos.isEmpty() && src.loading -> Column { Head(); Title("视频", "正在查找…"); SkeletonGrid(cols, 0.dp) }
+                src.photos.isEmpty() && (src.loading || !src.started) -> Column { Head(); Title("视频", "正在查找…"); SkeletonGrid(cols, 0.dp) }
                 src.photos.isEmpty() && src.error != null -> Column { Head(); Box(Modifier.weight(1f)) { ErrorState(src.error, onRetry = { scope.launch { src.refresh() } }) } }
                 src.photos.isEmpty() -> Column { Head(); Title("视频", "0 个"); Box(Modifier.weight(1f)) { StateMessage(LI.videos(), "没有视频", "") } }
                 else -> PhotoGrid(entries, cols, src.loading, onEnd = { scope.launch { src.next() } }, onOpen = { Nav.push(Route.Viewer(shown, it)) }, state = grid, bottom = homeListBottom(),

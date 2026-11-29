@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import com.hark.shiguang.suspendRunCatching
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,7 +72,14 @@ class PhotoSource(val pageSize: Int = 120, val grouped: Boolean = true, private 
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var more by mutableStateOf(true)
-    var started = false
+    /**
+     * 1.7.45（审计 P1-6）：第一页**加载完成过**（成功或失败）才为真。以前一进页面就置真：第一页加载中被取消（页面暂离、
+     * 系统改字体导致 Activity 重建…）后不再加载，合集页显示「这里还是空的」、人物详情一片空白。
+     */
+    var started by mutableStateOf(false)
+        private set
+    /** 页面进入时调用：第一页还没加载完成过就加载。 */
+    suspend fun start() { if (!started) next() }
     suspend fun next() {
         if (loading || !more) return
         loading = true; error = null
@@ -80,10 +88,11 @@ class PhotoSource(val pageSize: Int = 120, val grouped: Boolean = true, private 
             val seen = photos.mapTo(HashSet()) { it.id }
             photos.addAll(l.filter { seen.add(it.id) })
             more = m && l.isNotEmpty()
+            started = true
         } catch (t: Throwable) {
             // 1.7.30：页面离开（协程取消）不是加载失败：复位 loading 后照常取消，不留「Job was cancelled」错误页、也不停止翻页
             if (t is kotlinx.coroutines.CancellationException) { loading = false; throw t }
-            error = t.message ?: "加载失败"; more = false
+            error = t.message ?: "加载失败"; more = false; started = true
         }
         loading = false
     }
@@ -275,7 +284,7 @@ object HomeState {
         if (s == null) clear() else { timeline = s.timeline; albums = s.albums; persons = s.persons; places = s.places }
     }
     fun forget(accountId: String) { snaps.remove(accountId) }
-    fun clear() { FnPersons.reset(); FnAlbums.reset(); timeline = TimelineSource(); albums = null; persons = null; personsError = null; places = null; ScrollMem.reset() }
+    fun clear() { FnPersons.reset(); FnAlbums.reset(); FnPlaces.reset(); timeline = TimelineSource(); albums = null; persons = null; personsError = null; places = null; ScrollMem.reset() }
     fun useSource(s: String) { source = s; Store.source = s }
 }
 
@@ -304,7 +313,7 @@ fun LoginScreen() {
         if (url.isBlank() || user.isBlank() || pass.isBlank()) { err = "请填写完整"; return }
         focus.clearFocus(); loading = true; err = null
         scope.launch {
-            runCatching { Endpoint.loginAuto(url, port, user.trim(), pass, otp.trim()) }
+            suspendRunCatching { Endpoint.loginAuto(url, port, user.trim(), pass, otp.trim()) }
                 .onSuccess { (base, tk) ->
                     Diag.log("LOGIN", "ok $base")
                     com.hark.shiguang.NasAccounts.saveLogin(base, user.trim(), pass, tk)
@@ -365,7 +374,7 @@ fun LoginScreen() {
                 // H17: 48dp tall touch target for the 13sp text link
                 modifier = Modifier.padding(top = 2.dp).minimumInteractiveComponentSize().clip(RoundedCornerShape(8.dp)).clickable(enabled = !scanning) {
                     scanning = true; found = null
-                    scope.launch { found = runCatching { Endpoint.discover() }.getOrDefault(emptyList()); scanning = false }
+                    scope.launch { found = suspendRunCatching { Endpoint.discover() }.getOrDefault(emptyList()); scanning = false }
                 }.padding(horizontal = 4.dp))
             // 用户 2026-10-23 反馈 #1：扫描期间显示进度
             if (scanning) Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp)) {
@@ -497,7 +506,7 @@ fun SectionTitle(title: String, trailing: String = "") {
 fun CollectionScreen(r: Route.Collection) {
     val src = r.source
     val scope = rememberCoroutineScope()
-    LaunchedEffect(src) { if (!src.started) { src.started = true; src.next() } }
+    LaunchedEffect(src) { src.start() }
     val shown by remember(src) { derivedStateOf { com.hark.shiguang.Hidden.visible(src.photos.toList()) } }
     val entries by remember(src) { derivedStateOf { buildEntries(shown, src.grouped) } }
     val grid = rememberMemGrid("c" + System.identityHashCode(r))
@@ -514,7 +523,7 @@ fun CollectionScreen(r: Route.Collection) {
         val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
         Box(Modifier.fillMaxSize().glassSource(backdrop)) {
         when {
-            src.photos.isEmpty() && src.loading -> SkeletonGrid(cols, topPad)
+            src.photos.isEmpty() && (src.loading || !src.started) -> SkeletonGrid(cols, topPad)
             src.photos.isEmpty() && src.error != null -> ErrorState(src.error, onRetry = { scope.launch { src.refresh() } })
             src.photos.isEmpty() -> StateMessage(KI.photos(), "这里还是空的", "")
             else -> PhotoGrid(entries, cols, src.loading, onEnd = { scope.launch { src.next() } }, onOpen = { Nav.push(Route.Viewer(shown, it)) }, state = grid, top = topPad, bottom = 40.dp)
@@ -544,11 +553,11 @@ fun CollectionScreen(r: Route.Collection) {
     val al = r.album
     if (renaming && al != null) InputDialog("重命名相册", title, "相册名称", onDismiss = { renaming = false }) { name ->
         renaming = false
-        Ops.launch { runCatching { AlbumOps.rename(al, name) }.onSuccess { title = name; toast(ctx, "已重命名") }.onFailure { failToast(ctx, it, "失败") } }
+        Ops.launch { suspendRunCatching { AlbumOps.rename(al, name) }.onSuccess { title = name; toast(ctx, "已重命名") }.onFailure { failToast(ctx, it, "失败") } }
     }
     if (deleting && al != null) ConfirmDialog("删除相册「$title」？", "只删除相册，照片本身不会被删除。", "删除", onDismiss = { deleting = false }) {
         deleting = false
-        Ops.launch { runCatching { AlbumOps.delete(al) }.onSuccess { toast(ctx, "相册已删除"); Nav.pop() }.onFailure { failToast(ctx, it, "失败") } }
+        Ops.launch { suspendRunCatching { AlbumOps.delete(al) }.onSuccess { toast(ctx, "相册已删除"); Nav.pop() }.onFailure { failToast(ctx, it, "失败") } }
     }
 }
 
@@ -592,11 +601,11 @@ fun SearchScreen() {
         if (q.isNotBlank()) { com.hark.shiguang.SearchHistory.add(q); history = com.hark.shiguang.SearchHistory.load() }
         scope.launch {
             SearchState.loading = true; SearchState.error = null; SearchState.ocrPaths = emptySet()
-            runCatching {
+            suspendRunCatching {
                 if (q.isBlank()) {
                     val (pool, note) = AdvFilter.pool(HomeState.source == "dav")
                     SearchState.note = note
-                    return@runCatching pool
+                    return@suspendRunCatching pool
                 }
                 val words = q.trim().split(Regex("[\\s,，、。]+")).filter { it.isNotBlank() }
                 val aiOn = com.hark.shiguang.AiConfig.configured

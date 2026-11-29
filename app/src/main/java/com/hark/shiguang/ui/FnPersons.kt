@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import com.hark.shiguang.suspendRunCatching
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -79,6 +80,7 @@ internal object FnPersons {
     /** 1.7.42：[HomeState.clear]（切账号 / 换连接方式 / 退出）时调用：正在进行的加载作废，界面会按空状态重新请求。 */
     fun reset() {
         gen++
+        faceless.clear(); facelessAsked.clear()
         job?.cancel(); job = null
         HomeState.personsLoading = false
     }
@@ -97,7 +99,7 @@ internal object FnPersons {
             HomeState.persons = r.list
             HomeState.personsError = null
             if (r.list.isEmpty()) lastEmptyAt = System.currentTimeMillis()
-            Diag.log("FACES", logLine(reason, r.raw, r.zero, r.list.size, ms, r.keys))
+            Diag.log("FACES", logLine(reason, r.raw, r.zero, r.list.size, ms, r.keys, r.list.count { it.faceId == 0 }))
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             if (g == gen) HomeState.personsError = PersonsLoad.TIMEOUT_TEXT
             Diag.log("FACES", "fn persons ($reason) timed out after ${System.currentTimeMillis() - t0}ms")
@@ -149,13 +151,36 @@ internal object FnPersons {
             val (id, uuid) = ref.split('/', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
             if (id.isNotEmpty() && uuid.isNotEmpty()) return FnClient.absOf("/p/api/v1/stream/p/t/$id/m/$uuid")
         }
-        return FnClient.abs("/p/api/v1/stream/face/${p.faceId}")
+        if (p.faceId != 0) return FnClient.abs("/p/api/v1/stream/face/${p.faceId}")
+        // 1.7.45（审计 P1-10）：服务端没给人脸 ID（字段名变了等）时，以前拼出 /face/0 → 全部 404 灰圈。
+        // 改用这个人第一张照片的缩略图（后台逐个取，最多同时 2 个），取到前先显示占位圈。
+        faceless[p.id]?.let { return it.ifEmpty { null } }
+        fillFaceless(p.id)
+        return null
+    }
+
+    /** 人物 id → 第一张照片缩略图（"" = 取过但没有）。切账号时 [reset] 清空。 */
+    private val faceless = androidx.compose.runtime.mutableStateMapOf<Int, String>()
+    private val facelessAsked = java.util.Collections.synchronizedSet(HashSet<Int>())
+    private val facelessGate = kotlinx.coroutines.sync.Semaphore(2)
+
+    private fun fillFaceless(id: Int) {
+        if (!facelessAsked.add(id)) return
+        val acc = NasAccounts.currentId
+        io.launch {
+            facelessGate.acquire()
+            try {
+                val ph = suspendRunCatching { Repo.personPhotos(id, 0, 1).first.firstOrNull() }.getOrNull()
+                val url = ph?.let { FnClient.absOf("/p/api/v1/stream/p/t/${it.id}/m/${it.uuid}") }.orEmpty()
+                ui.launch { if (acc == NasAccounts.currentId) faceless[id] = url }
+            } finally { facelessGate.release() }
+        }
     }
 
     /** 改名走飞牛（接口未公开，Repo.renamePerson 依次试几种写法，失败如实提示）。成功后重拉列表。 */
     fun rename(ctx: android.content.Context, p: Person, name: String) {
         Ops.launch {
-            runCatching { Repo.renamePerson(p.id, name.trim()) }
+            suspendRunCatching { Repo.renamePerson(p.id, name.trim()) }
                 .onSuccess { toast(ctx, if (name.isBlank()) "已清除名字" else "已命名"); request("改名后", force = true) }
                 .onFailure { failToast(ctx, it, "改名失败") }
         }
@@ -183,8 +208,8 @@ internal object FnPersons {
     }
 
     /** [FACES] 日志行（单测）：服务端条数、因 0 张丢掉的条数、最后显示的人数；服务端返回空时附上字段名方便判断接口是否变了。 */
-    internal fun logLine(reason: String, raw: Int, zero: Int, shown: Int, ms: Long, keys: String): String =
-        "fn persons ($reason): server $raw, dropped $zero with 0 photos → $shown persons in ${ms}ms" +
+    internal fun logLine(reason: String, raw: Int, zero: Int, shown: Int, ms: Long, keys: String, noFace: Int = 0): String =
+        "fn persons ($reason): server $raw, dropped $zero with 0 photos → $shown persons in ${ms}ms" + (if (noFace > 0) ", $noFace without faceId" else "") +
             if (shown == 0 && keys.isNotEmpty()) " (fields: $keys)" else if (raw == 0) " (server list empty)" else ""
 }
 

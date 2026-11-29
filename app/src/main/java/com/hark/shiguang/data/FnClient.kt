@@ -1,5 +1,6 @@
 package com.hark.shiguang.data
 
+import com.hark.shiguang.suspendRunCatching
 import android.util.Base64
 import com.hark.shiguang.HashUtil
 import kotlinx.coroutines.Dispatchers
@@ -129,7 +130,7 @@ object FnClient {
                                 j.optString("result") == "succ" && j.has("token") -> {
                                     // upload signing key: login "secret" AES-decrypted with this login's key/iv
                                     j.optString("secret").takeIf { it.isNotEmpty() }?.let { sc ->
-                                        runCatching { NasX.decodeLoginSecret(sc, lastAes, lastIv) }.onSuccess { k -> NasX.signSecretB64 = k; com.hark.shiguang.Store.putStr("sign.$u@$url", k) }
+                                        runCatching { NasX.decodeLoginSecret(sc, lastAes, lastIv) }.onSuccess { k -> NasX.signSecretB64 = k; com.hark.shiguang.Store.putStr("sign.$u@$url", k) }   // 同步
                                     }
                                     finish(Result.success(j.getString("token")), webSocket)
                                 }
@@ -180,7 +181,7 @@ object FnClient {
             val text = resp.body?.string().orEmpty()
             val code = resp.code
             resp.close()
-            val j = runCatching { JSONObject(text) }.getOrNull()
+            val j = suspendRunCatching { JSONObject(text) }.getOrNull()
             val apiCode = j?.optInt("code", 0) ?: 0
             if ((code == 401 || apiCode == 401) && retry && user.isNotEmpty()) {
                 login(baseUrl, user, pass).also { com.hark.shiguang.NasAccounts.storeToken(it); com.hark.shiguang.Store.token = it }
@@ -346,7 +347,7 @@ object Repo {
             val key = PERSON_COUNT_KEYS.firstOrNull { o.has(it) && !o.isNull(it) }
             val count = key?.let { o.optInt(it, 0) }
             val id = if (o.has("id")) o.optInt("id") else o.optInt("personId")
-            val faceId = listOf("faceId", "face_id", "coverFaceId").firstOrNull { o.has(it) && !o.isNull(it) }?.let { o.optInt(it) } ?: 0
+            val faceId = listOf("faceId", "face_id", "coverFaceId", "cover_face_id", "faceID", "coverFace").firstOrNull { o.has(it) && !o.isNull(it) }?.let { o.optInt(it) } ?: 0
             val name = if (o.isNull("name")) "" else o.optString("name").takeIf { it != "null" }.orEmpty()
             val p = Person(id, name, faceId, (count ?: 0).coerceAtLeast(0))
             if (count != null && count <= 0) zeros.add(p) else out.add(p)
@@ -369,7 +370,7 @@ object Repo {
         )
         val order = if (personShape >= 0) listOf(personShape) + shapes.indices.filter { it != personShape } else shapes.indices.toList()
         for (i in order) {
-            val r = runCatching { FnClient.get("/api/v1/ai-person/photoLibrary/list", shapes[i]) }
+            val r = suspendRunCatching { FnClient.get("/api/v1/ai-person/photoLibrary/list", shapes[i]) }
             val j = r.getOrNull() ?: continue
             val l = j.list().map(Photo::parse)
             if (l.isEmpty() && offset == 0) continue
@@ -392,7 +393,7 @@ object Repo {
         )
         var last: Throwable? = null
         for ((path, body) in tries) {
-            val r = runCatching { FnClient.post(path, body) }
+            val r = suspendRunCatching { FnClient.post(path, body) }
             if (r.isSuccess) return
             last = r.exceptionOrNull()
         }
@@ -418,7 +419,7 @@ object Repo {
     }
 
     suspend fun search(keyword: String): List<Photo> {
-        val magic = runCatching {
+        val magic = suspendRunCatching {
             FnClient.post("/api/v1/magic-search/do", JSONObject().put("keyword", keyword).put("antiFilters", JSONArray())).list().map(Photo::parse)
         }.getOrNull()
         if (!magic.isNullOrEmpty()) return magic

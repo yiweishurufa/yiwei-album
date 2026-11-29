@@ -358,7 +358,7 @@ internal fun FnPersonScreen(id: Int) {
     val p: Person? = all?.let { l -> edits.apply(l).firstOrNull { edits.root(it.id) == root } } ?: all?.firstOrNull { it.id == id }
     val removed = edits.removedOf(root)
     val src = remember(members) { val ld = FnPersonLoader(members) { FnPersonEdits.data().removedOf(root) }; PhotoSource(pageSize = 100, grouped = true) { o, l -> ld.load(o, l) } }
-    LaunchedEffect(src) { if (!src.started) { src.started = true; src.next() } }
+    LaunchedEffect(src) { src.start() }
     val shown by remember(src, removed) { derivedStateOf { Hidden.visible(src.photos.filter { it.id !in removed }) } }
     val entries by remember(src, removed) { derivedStateOf { buildEntries(shown, true) } }
     val grid = rememberMemGrid("fnp$root")
@@ -400,6 +400,9 @@ internal fun FnPersonScreen(id: Int) {
                     ErrorState(PersonsLoad.TIMEOUT_TEXT, onRetry = { retryTick++; scope.launch { src.refresh() } })
                 src.photos.isEmpty() && src.loading -> SkeletonGrid(cols, topPad)
                 src.photos.isEmpty() && src.error != null -> ErrorState(src.error, onRetry = { retryTick++; scope.launch { src.refresh() } })
+                src.photos.isEmpty() && !src.started -> SkeletonGrid(cols, topPad)
+                // 1.7.45（审计 P1-6）：以前没有这一支，加载完却没有照片时是一片空白
+                src.photos.isEmpty() -> StateMessage(KI.person(), "没有可显示的照片", "这位人物的照片可能都已移出、隐藏或在飞牛上删除。")
                 else -> PhotoGrid(entries, cols, src.loading, onEnd = { scope.launch { src.next() } }, onOpen = { Nav.push(Route.Viewer(shown, it)) },
                     state = grid, top = topPad, bottom = 40.dp, header = header)
             }
