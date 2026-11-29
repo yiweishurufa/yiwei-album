@@ -55,15 +55,27 @@ internal fun CollectionsTab(dav: Boolean) {
     var scene by remember { mutableStateOf<List<SmartCategory>?>(null) }
     var info by remember { mutableStateOf<List<SmartCategory>?>(null) }
     var media by remember { mutableStateOf<List<MediaCategory>?>(null) }
+    // 1.7.45（审计 P1-2）：分类请求失败不再当成「空」（以前显示「开启 AI 识别后…」这类误导说明），记原因 + 重试
+    var sceneErr by remember { mutableStateOf<String?>(null) }
+    var infoErr by remember { mutableStateOf<String?>(null) }
+    var mediaErr by remember { mutableStateOf<String?>(null) }
+    var catTry by remember { mutableIntStateOf(0) }
     var fnMemories by remember { mutableStateOf<List<MemoryGroup>>(emptyList()) }
     if (!dav) {
         FnAlbums.Ensure("合集页")   // 1.7.44：失败 / 超时显示原因 + 重试；改过相册（列表被清空）后自动补拉
         EnsureFnPersons("合集页")   // 1.7.39：失败显示原因 + 重试；1.7.42：状态被清空后自动补拉
-        LaunchedEffect(Unit) { if (HomeState.places == null) loadPlacesWithRetry() }
-        LaunchedEffect(Unit) { scene = runCatching { NasX.smartCategories("scene") }.getOrDefault(emptyList()) }
-        LaunchedEffect(Unit) { info = runCatching { NasX.smartCategories("information") }.getOrDefault(emptyList()) }
-        LaunchedEffect(Unit) { media = runCatching { NasX.mediaCategories() }.getOrDefault(emptyList()) }
-        LaunchedEffect(HomeState.timeline.days) { fnMemories = runCatching { OnThisDay.loadFn(HomeState.timeline, NasAccounts.currentId) }.getOrDefault(emptyList()) }
+        FnPlaces.Ensure("合集页")   // 1.7.45：失败显示原因 + 重试（以前两次失败就当「没有地点」）
+        LaunchedEffect(catTry) {
+            if (scene == null) { sceneErr = null; suspendRunCatching { NasX.smartCategories("scene") }.onSuccess { scene = it }.onFailure { sceneErr = FriendlyError.message(it.message, "分类加载失败") } }
+        }
+        LaunchedEffect(catTry) {
+            if (info == null) { infoErr = null; suspendRunCatching { NasX.smartCategories("information") }.onSuccess { info = it }.onFailure { infoErr = FriendlyError.message(it.message, "分类加载失败") } }
+        }
+        LaunchedEffect(catTry) {
+            if (media == null) { mediaErr = null; suspendRunCatching { NasX.mediaCategories() }.onSuccess { media = it }.onFailure { mediaErr = FriendlyError.message(it.message, "媒体类型加载失败") } }
+        }
+        // 1.7.45（P1-14）：那年今天失败保留上次结果（以前失败就清空），下次时间线变化再试
+        LaunchedEffect(HomeState.timeline.days) { suspendRunCatching { OnThisDay.loadFn(HomeState.timeline, NasAccounts.currentId) }.onSuccess { fnMemories = it }.onFailure { Diag.e("MEMORY", it) } }
     } else LaunchedEffect(lib) { lib?.ensure() }
     val davMemories by remember(lib) { derivedStateOf { lib?.metaVersion; lib?.let { l -> OnThisDay.from(l.photos.filter { !it.isVideo }) }.orEmpty() } }
     val memories = if (dav) davMemories else fnMemories
@@ -110,10 +122,10 @@ internal fun CollectionsTab(dav: Boolean) {
                     "albums" -> if (dav) DavAlbumsRow(lib) else FnAlbumsRow()
                     "people" -> PeopleRow()
                     "places" -> PlacesRow()
-                    "scene" -> CategoryRow(scene, "飞牛相册开启 AI 识别后，照片会按猫、海边、美食这类事物和场景自动归类。")
-                    "info" -> CategoryRow(info, "证件、证书、票据、截图里的文字信息识别后会归到这里。")
+                    "scene" -> CategoryRow(scene, "飞牛相册开启 AI 识别后，照片会按猫、海边、美食这类事物和场景自动归类。", sceneErr) { catTry++ }
+                    "info" -> CategoryRow(info, "证件、证书、票据、截图里的文字信息识别后会归到这里。", infoErr) { catTry++ }
                     "tags" -> EmptyCard("为照片添加标签后，相关内容会按标签整理并显示在这里。")
-                    "media" -> MediaTypeGrid(dav, media)
+                    "media" -> MediaTypeGrid(dav, media, mediaErr) { catTry++ }
                 }
             }
         }
@@ -210,6 +222,10 @@ private fun PeopleRow() {
 private fun PlacesRow() {
     val places = HomeState.places
     if (places != null && places.isEmpty()) { EmptyCard("带拍摄地点的照片会按城市归到这里。"); return }
+    if (places == null && FnPlaces.error != null) {
+        LazyRow(contentPadding = PaddingValues(horizontal = Space.l)) { item { LoadFailTile(FnPlaces.error.orEmpty()) { FnPlaces.request("合集页·重试", force = true) } } }
+        return
+    }
     // C3：地点在合集页和发现页是同一款竖向封面卡（标题压在照片上）
     LazyRow(contentPadding = PaddingValues(horizontal = Space.l), horizontalArrangement = Arrangement.spacedBy(CoverSize.gap)) {
         if (places == null) items(3) { CoverCardSkeleton() }
@@ -222,8 +238,12 @@ private fun PlacesRow() {
 }
 
 @Composable
-private fun CategoryRow(cats: List<SmartCategory>?, empty: String) {
+private fun CategoryRow(cats: List<SmartCategory>?, empty: String, error: String?, onRetry: () -> Unit) {
     if (cats != null && cats.isEmpty()) { EmptyCard(empty); return }
+    if (cats == null && error != null) {
+        LazyRow(contentPadding = PaddingValues(horizontal = Space.l)) { item { LoadFailTile(error, onRetry) } }
+        return
+    }
     LazyRow(contentPadding = PaddingValues(horizontal = Space.l), horizontalArrangement = Arrangement.spacedBy(CoverSize.gap)) {
         if (cats == null) items(3) { CoverTileSkeleton() }
         else itemsIndexed(cats, key = { _, c -> c.name }) { i, c ->
@@ -236,7 +256,7 @@ private fun CategoryRow(cats: List<SmartCategory>?, empty: String) {
 
 /** 媒体类型：两列圆角按钮（参照官方合集页）。飞牛按服务器的媒体分类；WebDAV 跳回图库并套上对应筛选。 */
 @Composable
-private fun MediaTypeGrid(dav: Boolean, media: List<MediaCategory>?) {
+private fun MediaTypeGrid(dav: Boolean, media: List<MediaCategory>?, error: String?, onRetry: () -> Unit) {
     data class Btn(val label: String, val icon: ImageVector, val open: () -> Unit)
     val btns: List<Btn> = if (dav) listOf(
         Btn("视频", KI.videos()) { HomeState.setFilter(2); HomeState.tab = 0 },
@@ -246,6 +266,7 @@ private fun MediaTypeGrid(dav: Boolean, media: List<MediaCategory>?) {
             Nav.push(Route.Collection(mediaTypeLabel(m.key), "${m.count} 项", PhotoSource(grouped = true) { o, _ -> if (o > 0) emptyList<Photo>() to false else NasX.mediaCategoryPhotos(m.key) to false }))
         }
     }
+    if (!dav && media == null && error != null) { PeopleNote(error, "重试", danger = true, onAction = onRetry); return }
     if (!dav && media == null) { Box(Modifier.padding(horizontal = Space.l).fillMaxWidth().height(Space.row).clip(RoundedCornerShape(Radius.l)).background(shimmerBrush())); return }
     if (btns.isEmpty()) { EmptyCard("还没有视频、实况、截图这类特殊媒体。"); return }
     Column(Modifier.padding(horizontal = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {

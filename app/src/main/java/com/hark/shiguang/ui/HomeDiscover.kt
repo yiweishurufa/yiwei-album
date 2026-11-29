@@ -69,7 +69,7 @@ internal fun DiscoverTab() {
             "创建相册" to { menuPlace = null; makeNasAlbum(ctx, pl.city.ifEmpty { pl.country }) { o, l -> Repo.placePhotos(pl, o, l) } },
         ))
     }
-    LaunchedEffect(Unit) { if (HomeState.places == null) loadPlacesWithRetry() }
+    FnPlaces.Ensure("发现页")   // 1.7.45（审计 P1-1）：失败显示原因 + 重试，地点一栏不再整块消失
     // 1.7.39：人物统一走 FnPersons（失败显示原因 + 重试，不再记成空列表、整栏消失）
     EnsureFnPersons("发现页")   // 1.7.42：进页面请求，状态被清空后自动补拉
     // 1.0.9: optional AI labelling of NAS photos runs alongside, same ScanPolicy rules (waits instead of quitting)
@@ -77,13 +77,13 @@ internal fun DiscoverTab() {
     LaunchedEffect(Unit) {
         val k = "fn.repeatCheck." + NasAccounts.currentId
         if (!ScanPolicy.paused && System.currentTimeMillis() - (Store.getStr(k).toLongOrNull() ?: 0L) > 12 * 3600_000L)
-            runCatching { NasX.repeatCheck(true) }.onSuccess { Store.putStr(k, System.currentTimeMillis().toString()) }
+            suspendRunCatching { NasX.repeatCheck(true) }.onSuccess { Store.putStr(k, System.currentTimeMillis().toString()) }
     }
     LaunchedEffect(HomeState.timeline.photos.size, AiConfig.nasToo) { if (AiConfig.nasToo && AiRunner.on && !ScanPolicy.paused) AiRunner.startNas(ctx, HomeState.timeline.photos.toList()) }
     val list = rememberMemList("fn-discover")
     val places = HomeState.places
     var fnMemories by remember { mutableStateOf<List<MemoryGroup>>(emptyList()) }
-    LaunchedEffect(HomeState.timeline.days) { fnMemories = runCatching { OnThisDay.loadFn(HomeState.timeline, NasAccounts.currentId) }.getOrDefault(emptyList()) }
+    LaunchedEffect(HomeState.timeline.days) { suspendRunCatching { OnThisDay.loadFn(HomeState.timeline, NasAccounts.currentId) }.onSuccess { fnMemories = it }.onFailure { Diag.e("MEMORY", it) } }
     val all = HomeState.persons
     val ps = FnPersons.shown(all).orEmpty()
     val err = HomeState.personsError
@@ -93,7 +93,7 @@ internal fun DiscoverTab() {
     // 1.7.39：飞牛发现页下拉刷新——重新拉人物和地点（以前没有，人物没出来时只能杀掉 App 重进）
     PullRefreshBox(enabled = !HomeState.personsLoading, onRefresh = {
         FnPersons.request("下拉刷新", force = true)
-        Ops.launch { runCatching { Repo.places() }.onSuccess { HomeState.places = it } }
+        FnPlaces.request("下拉刷新", force = true)   // 1.7.45（P2-18）：失败也显示在地点一栏
     }) {
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = homeListBottom() + 30.dp)) {
         item { TopSwitch(search = SearchScope.None) }   // 发现页有自己的搜索框，顶栏不再重复一个搜索图标
@@ -129,7 +129,8 @@ internal fun DiscoverTab() {
         if (places == null || places.isNotEmpty()) {
             item { RowHeader("地点", places?.let { "${it.size} 处" } ?: "", "地图") { Nav.push(Route.X(ExtScreen.Map(false))) } }
             item {
-                if (places == null) LazyRow(contentPadding = PaddingValues(horizontal = Space.l), horizontalArrangement = Arrangement.spacedBy(CoverSize.gap)) {
+                if (places == null && FnPlaces.error != null) PeopleNote(FnPlaces.error.orEmpty(), "重试", danger = true) { FnPlaces.request("发现页·重试", force = true) }
+                else if (places == null) LazyRow(contentPadding = PaddingValues(horizontal = Space.l), horizontalArrangement = Arrangement.spacedBy(CoverSize.gap)) {
                     items(3) { CoverCardSkeleton() }
                 }
                 else LazyRow(contentPadding = PaddingValues(horizontal = Space.l), horizontalArrangement = Arrangement.spacedBy(CoverSize.gap)) {
@@ -304,7 +305,7 @@ internal fun DavDiscoverTab() {
             LaunchedEffect(v, lib.photos.size) {
                 kotlinx.coroutines.delay(1500) // debounce: metaVersion ticks every few seconds while analysing
                 val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    runCatching { (lib.duplicates().size + lib.similar().size) to lib.photos.count { !it.isVideo && AdvFilter.isScreenshot(it) } }.getOrNull()
+                    suspendRunCatching { (lib.duplicates().size + lib.similar().size) to lib.photos.count { !it.isVideo && AdvFilter.isScreenshot(it) } }.getOrNull()
                 }
                 if (r != null) { dupN = r.first; shotN = r.second }
             }
@@ -363,7 +364,7 @@ private fun rememberDiscoverStats(lib: DavLib, fl: com.hark.shiguang.FaceLib): D
             .conflate()
             .collect {
                 val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    runCatching {
+                    suspendRunCatching {
                         // SnapshotStateList 在后台线程读：进入一个只读快照，拿到一致的列表副本
                         val photos = androidx.compose.runtime.snapshots.Snapshot.takeSnapshot().let { snap -> try { snap.enter { lib.photos.toList() } } finally { snap.dispose() } }
                         DiscoverCalc.compute(photos, { Hidden.visible(it) }, { lib.meta[it] }, lib.meta.values, { it in fl.scanned })
@@ -379,7 +380,7 @@ private fun rememberDiscoverStats(lib: DavLib, fl: com.hark.shiguang.FaceLib): D
 internal fun makeDavAlbum(ctx: android.content.Context, lib: DavLib, name: String, photos: List<Photo>) {
     val existing = lib.albums.orEmpty().firstOrNull { it.name == name }
     Ops.launch {
-        runCatching {
+        suspendRunCatching {
             if (existing != null) lib.addTo(existing.id, photos.map { it.cloudPath }) else lib.createAlbum(name, photos.map { it.cloudPath })
         }.onSuccess { toast(ctx, if (existing != null) "已把 ${photos.size} 张加入「$name」" else "已创建相册「$name」，${photos.size} 张") }
             .onFailure { failToast(ctx, it, "创建失败") }
@@ -390,7 +391,7 @@ internal fun makeDavAlbum(ctx: android.content.Context, lib: DavLib, name: Strin
 internal fun makeNasAlbum(ctx: android.content.Context, name: String, load: suspend (Int, Int) -> Pair<List<Photo>, Boolean>) {
     toast(ctx, "正在创建相册「$name」…")
     Ops.launch {
-        runCatching {
+        suspendRunCatching {
             val ids = ArrayList<Int>(); var off = 0; var guard = 0
             while (guard++ < 100) { val (l, more) = load(off, 200); ids.addAll(l.map { it.id }); off += l.size; if (!more || l.isEmpty()) break }
             val id = NasX.createAlbum(name)
@@ -511,9 +512,4 @@ fun FaceSettingsDialog(onDismiss: () -> Unit) {
 // 用户 2026-10-23：回忆短片（生成短片）整个功能删除；那年今天没有内容时不显示，也不再放空状态说明。
 
 
-/** 1.7.40：地点加载失败先等 3 秒再试一次（以前一次失败就当「没有地点」，本次运行不再重试）。 */
-suspend fun loadPlacesWithRetry() {
-    var r = runCatching { Repo.places() }
-    if (r.isFailure && r.exceptionOrNull() !is kotlinx.coroutines.CancellationException) { kotlinx.coroutines.delay(3000); r = runCatching { Repo.places() } }
-    r.onSuccess { HomeState.places = it }.onFailure { if (it !is kotlinx.coroutines.CancellationException) HomeState.places = emptyList() }
-}
+// 1.7.45：地点改由 FnPlaces（SharedLoad）加载——失败只记原因 + 重试，不再记成空列表让地点一栏消失。

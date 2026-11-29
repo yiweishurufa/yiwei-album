@@ -104,5 +104,8 @@ internal class SharedLoad<T>(
     }
 }
 
+/** 飞牛地点（发现页、合集页共用 [HomeState.places]）。1.7.45（审计 P1-1）。 */
+internal val FnPlaces = SharedLoad("PLACE", "地点加载失败", { HomeState.places }, { HomeState.places = it }) { com.hark.shiguang.data.Repo.places() }
+
 /** 飞牛相册列表（合集页相册栏、「加入相册」面板、相册页共用 [HomeState.albums]）。 */
 internal val FnAlbums = SharedLoad("ALBUM", "相册列表加载失败", { HomeState.albums }, { HomeState.albums = it }) { com.hark.shiguang.data.Repo.albums() }
