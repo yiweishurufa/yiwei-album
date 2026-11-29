@@ -120,7 +120,7 @@ fun SettingsScreen() {
             if (Store.insecure || com.hark.shiguang.cloud.CloudAccounts.insecure) {
                 Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("本机无法加密保存密码", color = C.Danger, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    InfoDot("这台手机的加密存储不可用，飞牛 / WebDAV 的密码和登录凭据只能以普通方式保存在本机。介意的话请不要在这台手机上保存密码，或在「设置 → 关于 → 反馈与帮助」导出诊断日志发给开发者。")
+                    InfoDot("这台手机的加密存储不可用，飞牛 / WebDAV 的密码和登录凭据只能以普通方式保存在本机。介意的话请不要在这台手机上保存密码，或在「设置 → 反馈与帮助 → 导出诊断日志」发给开发者。")
                 }
             }
             val lockOk = android.os.Build.VERSION.SDK_INT >= 28
