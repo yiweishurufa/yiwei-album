@@ -113,8 +113,8 @@ object MusicState {
             val c = runCatching { fut.get() }.getOrNull()
             if (c == null) { pending.clear(); toast("音乐播放服务启动失败"); return@addListener }
             controller = c
-            c.addListener(object : Player.Listener { override fun onEvents(player: Player, events: Player.Events) { sync() } })
-            sync()
+            c.addListener(object : Player.Listener { override fun onEvents(player: Player, events: Player.Events) { sync(events.contains(Player.EVENT_TIMELINE_CHANGED)) } })
+            sync(true, first = true)
             val l = pending.toList(); pending.clear(); l.forEach { it(c) }
         }, MoreExecutors.directExecutor())
     }
@@ -131,7 +131,7 @@ object MusicState {
     fun sleepAfterThisTrack() { clearSleep(); sleepAfterTrack = mediaId }
     fun clearSleep() { main.removeCallbacks(sleepRun); sleepMin = 0; sleepAt = 0L; sleepAfterTrack = null }
 
-    private fun sync() {
+    private fun sync(timelineChanged: Boolean, first: Boolean = false) {
         val c = controller ?: return
         val newId = c.currentMediaItem?.mediaId
         // 本首播完：切到下一首（或播放结束）时暂停
@@ -142,7 +142,8 @@ object MusicState {
         isPlaying = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
         buffering = c.playbackState == Player.STATE_BUFFERING
         repeat = c.repeatMode; shuffle = c.shuffleModeEnabled
-        queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+        // 1.7.49（审计 P2-2）：只在队列可能变了时重建（以前每个事件都整份重建）
+        if (MusicQueueSync.needsRebuild(first, timelineChanged, queue.size, c.mediaItemCount)) queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
         index = c.currentMediaItemIndex
         duration = c.duration.takeIf { it > 0 } ?: (current()?.durationMs ?: 0L)
         tick++
