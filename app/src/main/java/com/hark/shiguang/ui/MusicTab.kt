@@ -107,7 +107,13 @@ fun MusicTab() {
 
     val albumCols = adaptiveCols(2)
     // B7：下拉刷新 = 后台增量扫描（没变的文件夹不重列），有缓存时只显示一行「正在更新」
-    PullRefreshBox(enabled = lib.ready && lib.dirs.isNotEmpty() && !lib.scanning, onRefresh = { lib.scan(quiet = true, manual = true, reason = "下拉刷新"); ScanService.ensure(App.ctx) }) {
+    // 1.7.43：手动刷新的联网补全结果弹一次（配上几首、没找到几首、失败原因）
+    LaunchedEffect(lib.onlineNote) { lib.onlineNote?.let { toast(ctx, it); lib.onlineNote = null } }
+    // 1.7.43：正在扫描时也能下拉——这轮结束后立刻按手动再跑一次（以前扫描中下拉无效，看起来就是「不刮削」）
+    PullRefreshBox(enabled = lib.ready && lib.dirs.isNotEmpty(), onRefresh = {
+        if (!lib.scan(quiet = true, manual = true, reason = "下拉刷新")) toast(ctx, "正在扫描，这一轮结束后马上联网补全封面和歌词")
+        ScanService.ensure(App.ctx)
+    }) {
     // 1.7.33：底部留白和照片页同一套（底栏 + 系统导航条 + 迷你播放条），以前固定 170dp，三键导航 + 迷你播放条时最后一行露不全
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = homeListBottom())) {
         item { MediaHeader("音乐", SearchScope.None, lib.scanning, lib.dirs.isNotEmpty(), "重新扫描音乐") { lib.scan(); ScanService.ensure(App.ctx) } }
@@ -125,7 +131,8 @@ fun MusicTab() {
         // 优化 11 / 12：有缓存时，自动刷新和刷新失败只显示一行小字（先显示上次的列表）；没缓存或手动全量扫描才用进度卡片
         val hasCache = lib.tracks.isNotEmpty()
         if ((lib.scanning && lib.quiet && hasCache) || (!lib.scanning && lib.error != null && hasCache))
-            item { QuietStatusLine(lib.scanning, lib.error, Modifier.padding(horizontal = Space.page)) { lib.scan(); ScanService.ensure(App.ctx) } }
+            item { QuietStatusLine(lib.scanning, lib.error, Modifier.padding(horizontal = Space.page),
+                text = if (lib.phase.isNotEmpty() && lib.total > 0) "${lib.phase} ${lib.done}/${lib.total}" else "正在更新…") { lib.scan(); ScanService.ensure(App.ctx) } }
         else if (lib.scanning || lib.error != null) item { Box(Modifier.padding(horizontal = Space.page, vertical = Space.xs)) { MusicScanBar(lib) } }
         item { SearchBox() }
         item {
@@ -361,7 +368,11 @@ private fun TrackRow(t: Track, sourceKey: String, showNo: Boolean = false, index
                 toast(ctx, "正在重新匹配…")
                 Ops.launch {
                     runCatching { lib.rematch(t) }
-                        .onSuccess { n -> toast(ctx, if (n.artPath != null) "已重新匹配" else "已重新匹配，没有找到可信的封面") }
+                        .onSuccess { n -> toast(ctx, when {
+                            !MusicPrefs.online -> "「音乐联网补全」已关闭，只重读了文件标签（设置 → 影音设置里可打开）"
+                            n.artPath != null -> "已重新匹配"
+                            else -> "已重新匹配，没有找到可信的封面"
+                        }) }
                         .onFailure { failToast(ctx, it, "重新匹配失败") }
                 }
             })

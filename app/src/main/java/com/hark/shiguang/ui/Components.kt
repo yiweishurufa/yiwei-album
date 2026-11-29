@@ -374,11 +374,11 @@ fun RoundIcon(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = C.
  * [error] 不为空 = 刷新失败（离线、登录过期…），列表是上次缓存的内容。
  */
 @Composable
-fun QuietStatusLine(scanning: Boolean, error: String?, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
+fun QuietStatusLine(scanning: Boolean, error: String?, modifier: Modifier = Modifier, text: String = "正在更新…", onRetry: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
         if (scanning) {
             CircularProgressIndicator(color = C.Sub, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
-            Text("正在更新…", color = C.Sub, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+            Text(text, color = C.Sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
         } else if (error != null) {
             Icon(KI.cloud(), null, tint = C.Sub, modifier = Modifier.size(14.dp))
             Text(offlineText(error), color = C.Sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).weight(1f))
