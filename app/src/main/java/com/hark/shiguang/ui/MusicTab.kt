@@ -86,9 +86,10 @@ fun MusicTab() {
     LaunchedEffect(key) {
         lib.awaitReady()   // #2 / H4: the library loads on IO; decide about the quiet rescan once it is in
         // first visit after a restart: pick up new files quietly (only new / changed files are read)
-        autoScanIfStale("music.last.$key", lib.dirs.isNotEmpty(), lib.scanning) { lib.scan(quiet = true, reason = "进入音乐页（距上次超过 6 小时）"); ScanService.ensure(App.ctx) }
+        // 1.7.48：后台安静刷新不再先拉起「正在整理」通知；scan 发现要读标签时自己拉起（MusicLib.scan）
+        autoScanIfStale("music.last.$key", lib.dirs.isNotEmpty(), lib.scanning) { lib.scan(quiet = true, reason = "进入音乐页（距上次超过 6 小时）") }
         // 用户 2026-11-02 反馈（WAV 中文 ??）：旧版存下的乱码歌名不等过期，进来就重读这些歌（其余不动）
-        if (lib.needsRetag && !lib.scanning && lib.dirs.isNotEmpty()) { lib.needsRetag = false; Diag.log("MUSIC", "garbled tags cached, re-reading them"); lib.scan(quiet = true, reason = "旧版标签重读（一次性）"); ScanService.ensure(App.ctx) }
+        if (lib.needsRetag && !lib.scanning && lib.dirs.isNotEmpty()) { lib.needsRetag = false; Diag.log("MUSIC", "garbled tags cached, re-reading them"); lib.scan(quiet = true, reason = "旧版标签重读（一次性）", upgrade = true) }
     }
     val v = lib.version
     val q = MusicUi.query.trim()

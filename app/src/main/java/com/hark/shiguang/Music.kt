@@ -164,7 +164,10 @@ class MusicLib(val sourceKey: String) {
         scope.launch {
             val d = suspendRunCatching { JSONObject(File(dir, "config.json").readText()).optJSONArray("dirs")?.objs().orEmpty().map { MusicDir(it.optString("path"), it.optString("name")) } }.getOrNull()
             // H1: older libraries may hold the same song twice (nested music folders) — duplicate ids crash the LazyColumn keys.
-            val l = suspendRunCatching { JSONArray(File(dir, "library.json").readText()).objs().map(Track::of).distinctBy { it.id } }.getOrDefault(emptyList())
+            val lf = File(dir, "library.json")
+            val l = suspendRunCatching { JSONArray(lf.readText()).objs().map(Track::of).distinctBy { it.id } }
+                .onFailure { if (lf.exists()) Diag.log("MUSIC", "library.json unreadable (${lf.length()} bytes): ${it.javaClass.simpleName} → treated as empty, next scan is a first scan") }
+                .getOrDefault(emptyList())
             val fv = readIds("favorites.json"); val rc = readIds("recent.json")
             loadArtistPhotos()
             suspendRunCatching { MusicNames.update(l) }.onFailure { Diag.e("MUSIC", it) }
@@ -210,7 +213,7 @@ class MusicLib(val sourceKey: String) {
 
     /**
      * 1.7.33：给歌手页补照片（网易云歌手照片）。[seed]：这次联网补全时已经下好的（歌手名 → 文件）。
-     * 每次扫描最多查 [ARTIST_PHOTO_BATCH] 位；网络出错的不记，下次再查。
+     * 每次扫描最多查 [ARTIST_PHOTO_BATCH] 位；网络出错的（1.7.48 起）过 [Music.ARTIST_RETRY_MS] 再查。
      */
     private suspend fun fetchArtistPhotos(seed: Map<String, String>) {
         seed.forEach { (name, f) -> if (f.isNotEmpty()) { val k = MusicArtist.key(name); artistPhotos[k] = f; artistChecked[k] = System.currentTimeMillis() } }
@@ -218,7 +221,7 @@ class MusicLib(val sourceKey: String) {
         val names = tracks.toList().flatMap { it.artists }.filter { it != MusicArtist.UNKNOWN }.distinctBy { MusicArtist.key(it) }
         val todo = names.filter { n ->
             val k = MusicArtist.key(n); val p = artistPhotos[k]
-            p == null || (p.isEmpty() && now - (artistChecked[k] ?: 0L) > 30L * 24 * 3600_000) || (p.isNotEmpty() && !File(p).exists())
+            (p == null && now - (artistChecked[k] ?: 0L) > Music.ARTIST_RETRY_MS) || (p != null && p.isEmpty() && now - (artistChecked[k] ?: 0L) > 30L * 24 * 3600_000) || (p != null && p.isNotEmpty() && !File(p).exists())
         }.take(ARTIST_PHOTO_BATCH)
         if (todo.isEmpty()) { if (seed.isNotEmpty()) saveArtistPhotos(); return }
         withContext(Dispatchers.Main) { total = todo.size; done = 0; phase = "正在补全歌手照片" }
@@ -228,14 +231,29 @@ class MusicLib(val sourceKey: String) {
             try {
                 val f = MusicOnline.artistPhoto(n)?.let { MusicOnline.saveUrl(this, it) } ?: ""
                 val k = MusicArtist.key(n); artistPhotos[k] = f; artistChecked[k] = System.currentTimeMillis()
-            } catch (e: java.io.IOException) { if (++errors <= 2) Diag.log("MUSIC", "artist photo failed (retry next scan): ${e.javaClass.simpleName} ${e.message?.take(80)}") }
+            } catch (e: java.io.IOException) {
+                // 1.7.48：网络出错的过 6 小时再查（以前每次扫描都把这批歌手重查一遍）
+                artistChecked[MusicArtist.key(n)] = System.currentTimeMillis()
+                if (++errors <= 2) Diag.log("MUSIC", "artist photo failed (retry in 6h): ${e.javaClass.simpleName} ${e.message?.take(80)}")
+            }
             withContext(Dispatchers.Main) { done++ }
         }
         saveArtistPhotos()
         withContext(Dispatchers.Main) { version++ }
     }
 
-    @Synchronized private fun saveLib() { runCatching { File(dir, "library.json").writeText(JSONArray().apply { tracks.toList().forEach { put(it.json()) } }.toString()) } }
+    /**
+     * 1.7.48：先写 library.json.tmp 再改名。以前直接覆盖写，扫描中（每 20 秒存一次）App 被划掉 / 被系统杀掉时会留下半个文件，
+     * 下次启动读不出来就当成空曲库——整库从头扫描、标签和联网封面全部重来。格式不变。
+     */
+    @Synchronized private fun saveLib() {
+        runCatching {
+            val text = JSONArray().apply { tracks.toList().forEach { put(it.json()) } }.toString()
+            val f = File(dir, "library.json"); val tmp = File(dir, "library.json.tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(f)) { f.writeText(text); tmp.delete() }
+        }.onFailure { Diag.log("MUSIC", "library save failed: ${it.javaClass.simpleName} ${it.message?.take(80)}") }
+    }
 
     fun track(id: String): Track? = tracks.firstOrNull { it.id == id }
 
@@ -363,16 +381,25 @@ class MusicLib(val sourceKey: String) {
 
     /** [rescrape]: read every file's tags again (设置 → 重新刮削). */
     /** 返回 false = 已有一轮在跑（[manual] 时这轮结束后会自动再按手动跑一次）。 */
-    fun scan(rescrape: Boolean = false, quiet: Boolean = false, manual: Boolean = !quiet || rescrape, reason: String = if (manual) "手动" else "自动"): Boolean {
+    fun scan(rescrape: Boolean = false, quiet: Boolean = false, manual: Boolean = !quiet || rescrape, reason: String = if (manual) "手动" else "自动", upgrade: Boolean = false): Boolean {
         if (job?.isActive == true) {
-            if (manual) { pendingManual = true; Diag.log("MUSIC", "scan ($reason) requested while another scan runs → runs right after it") }
+            if (manual) {
+                pendingManual = true; Diag.log("MUSIC", "scan ($reason) requested while another scan runs → runs right after it")
+                // 1.7.48：正在跑的是后台安静刷新（没显示进度）时，手动刷新要有反应
+                android.os.Handler(android.os.Looper.getMainLooper()).post { if (job?.isActive == true && !scanning) { scanning = true; this@MusicLib.quiet = true; phase = "正在更新" } }
+            }
             return false
         }
         Diag.log("MUSIC", "scan start ($reason): manual=$manual quiet=$quiet rescrape=$rescrape online=${MusicPrefs.online} ${tracks.size} cached tracks")
         ensure()
         job = scope.launch {
             awaitReady()
-            withContext(Dispatchers.Main) { scanning = true; this@MusicLib.quiet = quiet; error = null; done = 0; total = 0; found = 0; phase = "正在列出音乐文件" }
+            // 1.7.48（用户 2026-11-30「每次打开时，音乐都会重新扫描」）：以前不管有没有变化，一开始就把「正在扫描 / 正在列出音乐文件」亮出来。
+            // 现在有缓存的自动刷新先在后台安静地列文件夹，比对出新增 / 删除 / 修改了才显示进度；没变化时界面什么都不出现。
+            val hasCache = tracks.isNotEmpty()
+            val silent = Music.silentRefresh(quiet, manual, rescrape, hasCache)
+            Diag.log("MUSIC", "scan trigger: ${Music.triggerOf(hasCache, manual, rescrape, upgrade)} ($reason)" + if (silent) " → background, no progress unless something changed" else "")
+            if (!silent) withContext(Dispatchers.Main) { scanning = true; this@MusicLib.quiet = quiet; error = null; done = 0; total = 0; found = 0; phase = "正在列出音乐文件" }
             val t0 = System.currentTimeMillis()
             val book = retryBook
             if (manual) {
@@ -402,8 +429,12 @@ class MusicLib(val sourceKey: String) {
                     if (o != null && Music.keepCached(o, e.size, e.mtime, rescrape)) o.copy(lrcPath = lrc ?: o.lrcPath, folder = folder)
                     else guess(e, folder).copy(lrcPath = lrc)
                 }.distinctBy { it.id }.sortedWith(compareBy({ it.folder }, { it.discNo }, { it.trackNo }, { it.name }))
-                withContext(Dispatchers.Main) { tracks.clear(); tracks.addAll(fresh); version++ }
-                saveLib()
+                val diff = Music.diffOf(old.values, fresh)
+                val listChanged = fresh != tracks.toList()
+                if (listChanged) {
+                    withContext(Dispatchers.Main) { tracks.clear(); tracks.addAll(fresh); version++ }
+                    saveLib()
+                }
 
                 // embedded tags (only new / changed files); 1.7.21: files that failed recently wait (backoff)
                 book.retain(fresh.mapTo(HashSet()) { it.id } + fresh.mapTo(HashSet()) { "on:" + it.id })
@@ -412,6 +443,10 @@ class MusicLib(val sourceKey: String) {
                 val todo = unread.filter { book.eligible(it.id, manual, now) }
                 deferred = unread.size - todo.size
                 if (deferred > 0) Diag.log("MUSIC", "tags: $deferred unreadable files wait for their retry time (backoff), ${todo.size} to read now")
+                Diag.log("MUSIC", if (diff.total == 0 && todo.isEmpty()) "incremental: no change (${fresh.size} tracks)"
+                    else "incremental: ${diff.total} changes (added ${diff.added}, removed ${diff.removed}, modified ${diff.modified}), ${todo.size} files to read tags")
+                // 自动刷新发现了要读标签的歌：这时才显示进度（「正在读取歌曲信息 N/M」）
+                if (silent && todo.isNotEmpty()) withContext(Dispatchers.Main) { scanning = true; this@MusicLib.quiet = true; error = null; found = fresh.size; ScanService.ensure(App.ctx) }
                 withContext(Dispatchers.Main) { total = todo.size; done = 0; phase = if (todo.isEmpty()) "" else "正在读取歌曲信息" }
                 val gate = Semaphore(3)
                 val failed = java.util.concurrent.atomic.AtomicInteger(0)
@@ -434,6 +469,8 @@ class MusicLib(val sourceKey: String) {
                 book.save()
                 readFail = failed.get(); readOk = todo.size - readFail
                 if (failed.get() > 0) Diag.log("MUSIC", "tags: ${failed.get()} of ${todo.size} files could not be read this time (kept unread, retried after backoff)")
+                // 1.7.48：自动刷新时，联网补封面 / 歌手照片不算「扫描」——曲库已经是最新的，进度条到这里就收起，补全在后台悄悄做
+                if (!manual) withContext(Dispatchers.Main) { scanning = false; this@MusicLib.quiet = false; phase = "" }
 
                 // online completion: only what is missing, never overwrites tags; failures are silent
                 if (!MusicPrefs.online) {
@@ -492,8 +529,9 @@ class MusicLib(val sourceKey: String) {
                     suspendRunCatching { fetchArtistPhotos(seedPhotos) }.onFailure { if (it is CancellationException) throw it; Diag.e("MUSIC", it) }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                Diag.log("MUSIC", "scan failed: ${e.javaClass.simpleName} ${e.message?.take(120)} (keeping ${tracks.size} cached tracks)")
-                withContext(Dispatchers.Main) { error = e.message ?: "扫描失败" }
+                Diag.log("MUSIC", "scan failed: ${e.javaClass.simpleName} ${e.message?.take(120)} (keeping ${tracks.size} cached tracks)" + if (silent) " — background refresh, not shown" else "")
+                // 后台自动刷新失败（离线、NAS 还没连上）：照旧显示上次的列表，不再每次打开都挂一行「刷新失败」
+                if (!silent) withContext(Dispatchers.Main) { error = e.message ?: "扫描失败" }
             }
             withContext(Dispatchers.Main) { scanning = false; this@MusicLib.quiet = false; phase = "" }
             book.save()
@@ -799,6 +837,37 @@ object Music {
      */
     fun keepCached(o: Track, size: Long, mtime: Long, rescrape: Boolean): Boolean =
         !rescrape && o.size == size && (mtime == 0L || o.mtime == 0L || o.mtime == mtime) && o.scanned && !o.staleTags
+
+    /** 1.7.48：一次扫描比对出来的变化（[MusicLib.scan] 记 [MUSIC] 日志、决定要不要显示进度）。 */
+    data class ScanDiff(val added: Int, val removed: Int, val modified: Int) { val total: Int get() = added + removed + modified }
+
+    /** 新旧曲库按路径比对：新增、删除、修改（大小 / 修改时间变了，或要重新读标签）。纯函数（单测）。 */
+    fun diffOf(old: Collection<Track>, fresh: List<Track>): ScanDiff {
+        val byPath = old.associateBy { it.path }
+        val freshPaths = fresh.mapTo(HashSet()) { it.path }
+        var added = 0; var modified = 0
+        for (f in fresh) {
+            val o = byPath[f.path]
+            if (o == null) added++
+            else if (o.size != f.size || (o.mtime != f.mtime && o.mtime != 0L && f.mtime != 0L) || (o.scanned && !f.scanned)) modified++
+        }
+        return ScanDiff(added, byPath.keys.count { it !in freshPaths }, modified)
+    }
+
+    /** 有缓存、自动（非手动、非重新刮削）的刷新在后台安静做，没变化时界面不出现「正在扫描」。 */
+    fun silentRefresh(quiet: Boolean, manual: Boolean, rescrape: Boolean, hasCache: Boolean): Boolean = quiet && !manual && !rescrape && hasCache
+
+    /** [MUSIC] 日志里的扫描原因。 */
+    fun triggerOf(hasCache: Boolean, manual: Boolean, rescrape: Boolean, upgrade: Boolean): String = when {
+        rescrape -> "重新刮削（全部重读标签）"
+        !hasCache -> "首次（没有缓存）"
+        upgrade -> "规则升级（旧版标签重读）"
+        manual -> "手动（下拉刷新 / 重新扫描）"
+        else -> "自动增量（只读新增 / 改过的文件）"
+    }
+
+    /** 歌手照片网络出错后多久再查。 */
+    const val ARTIST_RETRY_MS = 6 * 3_600_000L
 
     /**
      * 联网匹配规则版本。2 = 1.7.32 歌名先清洗、加 QQ 音乐、翻唱封面规则；3 = 1.7.33 歌手名也先规范（「01张杰」按「张杰」搜、
