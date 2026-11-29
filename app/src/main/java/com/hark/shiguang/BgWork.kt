@@ -121,6 +121,8 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             Diag.log("WORK", "backup failed: ${e.javaClass.simpleName}"); null
         }
         // B23 rule kept: retry only on a real failure
+        // 1.7.49：没有完整相册权限时重试也没用，等下一个周期（备份页会提示用户去改权限）
+        if (MediaAccess.level(applicationContext) != MediaAccess.Level.FULL) return Result.success()
         return if (r == null || r.failures.isNotEmpty()) Result.retry() else Result.success()
     }
 }

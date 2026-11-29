@@ -500,9 +500,23 @@ fun BackupScreen() {
     var running by remember { mutableStateOf(false) }
     var pending by remember { mutableIntStateOf(-1) }
     fun refreshPending() { scope.launch { pending = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LocalMediaReader.newSince(ctx, Store.backupSince).size + BackupLedger.count(ctx.filesDir) } } }
-    val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    // 1.7.49（审计 P1-11）：Android 14「只允许部分照片」时自动备份看不到新照片 → 不开启，说明原因并引导去设置；
+    // 从系统设置回来时重新检查（开着时权限被改成部分，也在页面上提示）。
+    val perms = com.hark.shiguang.MediaAccess.requestPerms()
+    var accessTick by remember { mutableIntStateOf(0) }
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) accessTick++ }
+        owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) }
+    }
+    val accessProblem = remember(accessTick, on) { com.hark.shiguang.MediaAccess.backupProblem(com.hark.shiguang.MediaAccess.level(ctx)) }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        if (res.values.any { it }) {
+        accessTick++
+        val level = com.hark.shiguang.MediaAccess.level(ctx)
+        if (level == com.hark.shiguang.MediaAccess.Level.PARTIAL) {
+            toast(ctx, "只允许了部分照片，自动备份需要「全部允许」")
+            com.hark.shiguang.MediaAccess.openAppSettings(ctx)
+        } else if (level == com.hark.shiguang.MediaAccess.Level.FULL) {
             on = true; Store.backupOn = true
             if (Store.backupSince == 0L) Store.backupSince = System.currentTimeMillis() / 1000
             BackupScheduler.schedule(ctx); refreshPending()
@@ -533,6 +547,13 @@ fun BackupScreen() {
             }
             Div()
             NavRow(KI.wifi(), "网络", value = if (ScanPolicy.allowCellular) "Wi-Fi + 移动网络" else "仅 Wi-Fi") { policyOpen = true }
+            if (on && accessProblem != null) {
+                Div()
+                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(accessProblem, color = C.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { com.hark.shiguang.MediaAccess.openAppSettings(ctx) }) { Text("去设置", color = C.Accent) }
+                }
+            }
             if (on) {
                 Div()
                 NavRow(KI.backup(), if (running) "正在加入队列…" else "立即备份",

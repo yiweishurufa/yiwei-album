@@ -68,6 +68,12 @@ object BackupRunner {
     private suspend fun runLocked(c: Context, viaQueue: Boolean): Result = lock.withLock {
         ensureClient()
         if (FnClient.baseUrl.isEmpty()) { lastResult = "未连接飞牛"; return Result(0, 0, listOf("未连接飞牛")) }
+        // 1.7.49（审计 P1-11）：没有完整相册权限（Android 14 只允许了部分照片）时，以前查询抛 SecurityException 被吞掉，
+        // 一直报「没有新照片」。现在记下原因（备份页会显示），不动游标和待传清单。
+        MediaAccess.backupProblem(MediaAccess.level(c))?.let { why ->
+            lastResult = why; Diag.log("BACKUP", "skipped: media access ${MediaAccess.level(c)}")
+            return Result(0, 0, listOf(why))
+        }
         // 1.7.44（审计 P0-3）：失败的照片留在待传清单里下次补传，游标只越过已经记进清单的照片（见 BackupLedger）
         val dir = c.filesDir
         val since = Store.backupSince
