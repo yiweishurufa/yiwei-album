@@ -190,7 +190,7 @@ class TimelineSource {
                 stats = Repo.stat()
                 if (months.isEmpty()) { // fall back to a flat walk
                     val (l, _) = Repo.photos(Repo.FAR_START, Repo.FAR_END, 0, 300)
-                    photos.addAll(l); done = true
+                    com.hark.shiguang.PageGate.appendDistinct(photos, l) { it.key }; done = true
                 }
             }
             var added = 0
@@ -209,7 +209,7 @@ class TimelineSource {
                         val got = kotlinx.coroutines.coroutineScope {
                             batch.map { (m, count) -> async { Repo.photos("$m:01 00:00:00", Repo.monthEnd(m), 0, count.coerceAtLeast(1)).first } }.awaitAll()
                         }
-                        got.forEach { photos.addAll(it); added += it.size }
+                        got.forEach { com.hark.shiguang.PageGate.appendDistinct(photos, it) { p -> p.key }; added += it.size }
                         mi += batch.size
                         continue
                     }
@@ -217,7 +217,8 @@ class TimelineSource {
                 val (m, count) = months[mi]
                 val limit = minOf(PAGE, count - offsetInMonth).coerceAtLeast(1)
                 val (l, _) = Repo.photos("$m:01 00:00:00", Repo.monthEnd(m), offsetInMonth, limit)
-                photos.addAll(l); added += l.size
+                // 1.7.49（审计 P0-3）：这个月在翻页期间新增了照片时 offset 会错位，同一张照片返回两次 → 按 key 去重
+                com.hark.shiguang.PageGate.appendDistinct(photos, l) { it.key }; added += l.size
                 offsetInMonth += l.size
                 if (l.isEmpty() || offsetInMonth >= count) { mi++; offsetInMonth = 0 }
             }

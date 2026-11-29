@@ -73,8 +73,11 @@ import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ViewerScreen(photosIn: List<Photo>, start: Int, slideshowStart: Boolean = false) {
-    val photos = remember(photosIn) { photosIn.toMutableStateList() }
+fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = false) {
+    // 1.7.49（审计 P0-3）：列表里同一张照片出现两次时翻页 key 重复会闪退 → 先按 key 去重，起始下标跟着换算
+    val deduped = remember(photosIn) { com.hark.shiguang.ViewerPages.distinct(photosIn, startIn) { it.key } }
+    val start = deduped.second
+    val photos = remember(photosIn) { deduped.first.toMutableStateList() }
     val ctx = LocalContext.current
     val pager = rememberPagerState(initialPage = start.coerceIn(0, (photos.size - 1).coerceAtLeast(0))) { photos.size }
     var more by remember { mutableStateOf(false) }
@@ -162,7 +165,7 @@ fun ViewerScreen(photosIn: List<Photo>, start: Int, slideshowStart: Boolean = fa
                 translationX = drag.value.x; translationY = drag.value.y
                 scaleX = dragScale; scaleY = dragScale
             }.glassSource(backdrop),
-            key = { photos[it].id },
+            key = { photos[it].key },   // 1.7.49：id 是 WebDAV 路径哈希，可能撞号；key 带来源 + uuid（路径）
         ) { page ->
             val p = photos[page]
             val current = pager.currentPage == page
