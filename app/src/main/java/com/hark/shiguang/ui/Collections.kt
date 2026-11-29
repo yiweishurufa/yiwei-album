@@ -94,7 +94,9 @@ internal fun CollectionsTab(dav: Boolean) {
                     "scene", "info" -> "全部"
                     else -> null
                 }
-                SectionHeader(CollectionLayout.TITLES[id].orEmpty(), open, trailing, onFold = { toggle(id) }) {
+                // 1.7.41：「人物 ›」标题本身进全部人物页（参考飞牛相册合集页）
+                SectionHeader(CollectionLayout.TITLES[id].orEmpty(), open, trailing, onFold = { toggle(id) },
+                    onTitle = if (id == "people") ({ openAllPersons(null) }) else null) {
                     when (id) {
                         "albums" -> allAlbums = true
                         "places" -> Nav.push(Route.X(ExtScreen.Map(false)))
@@ -121,15 +123,19 @@ internal fun CollectionsTab(dav: Boolean) {
 }
 
 @Composable
-private fun SectionHeader(title: String, open: Boolean, trailing: String?, onFold: () -> Unit, onTrailing: () -> Unit) {
-    // 1.6.2：标题 titleMedium（读屏「标题」）；右侧「全部 / 地图」文字按钮 + 折叠箭头（旋转跟随 Motion.move）
-    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, Motion.move(), label = "fold")
-    Row(Modifier.fillMaxWidth().padding(start = Space.l, end = Space.xs, top = Space.l, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = C.Text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
-        if (trailing != null) HeaderTextButton(trailing, C.Sub, onTrailing)
-        IconButton(onClick = onFold) {
-            Icon(KI.down(), if (open) "收起$title" else "展开$title", tint = C.Sub, modifier = Modifier.size(20.dp).rotate(turn))
+private fun SectionHeader(title: String, open: Boolean, trailing: String?, onFold: () -> Unit, onTitle: (() -> Unit)? = null, onTrailing: () -> Unit) {
+    // 1.6.2：标题 titleMedium（读屏「标题」）；右侧「全部 / 地图」文字按钮 + 折叠钮
+    // 1.7.41：折叠钮换成胶囊箭头（FoldButton，参考飞牛相册）；[onTitle] 不为空时标题带「›」、整段可点
+    Row(Modifier.fillMaxWidth().padding(start = Space.s, end = Space.xs, top = Space.m), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.s))
+            .then(if (onTitle != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "查看全部$title", onClick = onTitle) else Modifier)
+            .semantics(mergeDescendants = true) { heading() }.padding(horizontal = Space.s), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = C.Text, style = MaterialTheme.typography.titleMedium)
+            if (onTitle != null) Icon(KI.chevron(), null, tint = C.Text, modifier = Modifier.padding(start = 2.dp).size(20.dp))
         }
+        Spacer(Modifier.weight(1f))
+        if (trailing != null) HeaderTextButton(trailing, C.Sub, onTrailing)
+        FoldButton(title, open, onFold)
     }
 }
 
@@ -170,17 +176,24 @@ private fun DavAlbumsRow(lib: DavLib?) {
 
 @Composable
 private fun PeopleRow() {
-    val hidden = FnPersonHide.version.let { FnPersonHide.ids() }
     val all = HomeState.persons
-    val ps = all?.filter { it.id !in hidden }
+    // 1.7.41：本机合并 / 隐藏 / 置顶都套用（FnPersons.shown），大圆头像，未命名「添加名字」，长按同一套菜单
+    val ps = FnPersons.shown(all)
+    var menu by remember { mutableStateOf<Person?>(null) }
+    var naming by remember { mutableStateOf<Person?>(null) }
+    menu?.let { p -> FnPersonMenu(p, onDismiss = { menu = null }) }
+    naming?.let { p ->
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { naming = null }) { v -> naming = null; FnPersons.rename(ctx, p, v) }
+    }
     // 1.7.39：失败时显示原因 + 重试（以前失败被当成「没有人物」）
     val err = HomeState.personsError
     if (err != null && all.isNullOrEmpty()) { PeopleNote(err, "重试", danger = true) { FnPersons.request("重试", force = true) }; return }
-    if (ps != null && ps.isEmpty() && !HomeState.personsLoading) { EmptyCard(if (all.isNullOrEmpty()) FN_NO_PERSONS else "人物都已在本机隐藏，可以在发现页「已隐藏」里恢复。"); return }
+    if (ps != null && ps.isEmpty() && !HomeState.personsLoading) { EmptyCard(if (all.isNullOrEmpty()) FN_NO_PERSONS else "人物都已在本机隐藏，可以在全部人物页底部恢复。"); return }
     LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        if (ps.isNullOrEmpty()) items(5) { PersonChipSkeleton() }
+        if (ps.isNullOrEmpty()) items(4) { PersonAvatarSkeleton() }
         else itemsIndexed(ps, key = { _, p -> p.id }) { i, p ->
-            PersonChip(p.name, FnClient.abs("/p/api/v1/stream/face/${p.faceId}"), index = i) { openPerson(p) }
+            PersonAvatar(p.name, FnPersons.image(p), pinned = FnPersons.pinned(p), index = i, onName = { naming = p }, onLong = { menu = p }) { openPerson(p) }
         }
     }
 }

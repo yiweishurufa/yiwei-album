@@ -61,14 +61,9 @@ internal fun DiscoverTab() {
     val ctx = LocalContext.current
     var menuPerson by remember { mutableStateOf<Person?>(null) }
     var menuPlace by remember { mutableStateOf<Place?>(null) }
-    menuPerson?.let { p ->
-        ActionListDialog(p.name.ifEmpty { "未命名人物" }, if (p.count > 0) "${p.count} 张照片" else "", onDismiss = { menuPerson = null }, actions = listOf(
-            "命名" to { menuPerson = null; HomeState.renamePerson = p },
-            "隐藏（路人）" to { menuPerson = null; FnPersonHide.set(p.id, true); toast(ctx, "已在本机隐藏") },
-            // 1.7.17 功能审计：删掉「合并 / 移出」——飞牛没有这个接口，点了只弹一句「暂不支持」，是个假选项
-            "创建相册" to { menuPerson = null; makeNasAlbum(ctx, p.name.ifEmpty { "人物" }) { o, l -> Repo.personPhotos(p.id, o, l) } },
-        ))
-    }
+    var folded by remember { mutableStateOf(CollectionLayout.loadDiscoverFolded()) }
+    // 1.7.41：人物长按菜单统一（命名 / 置顶 / 合并 / 隐藏 / 创建相册），见 ui/Persons.kt
+    menuPerson?.let { p -> FnPersonMenu(p, onDismiss = { menuPerson = null }) }
     menuPlace?.let { pl ->
         ActionListDialog(pl.city.ifEmpty { pl.country }, "${pl.count} 张照片", onDismiss = { menuPlace = null }, actions = listOf(
             "创建相册" to { menuPlace = null; makeNasAlbum(ctx, pl.city.ifEmpty { pl.country }) { o, l -> Repo.placePhotos(pl, o, l) } },
@@ -101,24 +96,28 @@ internal fun DiscoverTab() {
         // ================= 回忆（用户 2026-10-23：回忆 / 整理 / 工具 三区）
         item { ZoneHeader("回忆", rise = 1) }
         item { MemoriesRow(fnMemories) }
-        val hiddenIds = FnPersonHide.version.let { FnPersonHide.ids() }
         val all = HomeState.persons
-        val ps = all.orEmpty().filter { it.id !in hiddenIds }
+        val ps = FnPersons.shown(all).orEmpty()
         val err = HomeState.personsError
-        // 1.7.39：人物一栏常驻（以前只在有人物时显示，加载失败 / 为空时整栏静默消失）：加载中骨架、失败原因 + 重试、为空说明
-        item { RowHeader("人物", if (ps.isNotEmpty()) "${ps.size} 位" else "", extra = if (hiddenIds.isNotEmpty()) ("已隐藏 ${hiddenIds.size}" to { Nav.push(Route.X(ExtScreen.FnHiddenPersons)) }) else null) }
+        val peopleOpen = "people" !in folded
+        // 1.7.39：人物一栏常驻（加载中骨架、失败原因 + 重试、为空说明）
+        // 1.7.41：参考飞牛相册——「人物 ›」进全部人物页，右侧折叠钮（本机记住），大圆头像，未命名点「添加名字」直接命名
         item {
+            FoldHeader("人物", if (ps.isNotEmpty()) "${ps.size} 位" else "", peopleOpen,
+                onFold = { folded = CollectionLayout.toggled(folded, "people"); CollectionLayout.saveDiscoverFolded(folded) }, onOpen = { openAllPersons(null) })
+        }
+        if (peopleOpen) item {
             when {
                 ps.isNotEmpty() -> LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     itemsIndexed(ps, key = { _, p -> p.id }) { i, p ->
-                        PersonChip(p.name, FnClient.abs("/p/api/v1/stream/face/${p.faceId}"), index = i, onLong = { menuPerson = p }) { openPerson(p) }
+                        PersonAvatar(p.name, FnPersons.image(p), pinned = FnPersons.pinned(p), index = i, onName = { HomeState.renamePerson = p }, onLong = { menuPerson = p }) { openPerson(p) }
                     }
                 }
                 err != null && all.isNullOrEmpty() -> PeopleNote(err, "重试", danger = true) { FnPersons.request("重试", force = true) }
                 all == null || HomeState.personsLoading -> LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs), userScrollEnabled = false) {
-                    items(5) { PersonChipSkeleton() }
+                    items(4) { PersonAvatarSkeleton() }
                 }
-                all.isNotEmpty() -> PeopleNote("人物都已在本机隐藏，点右上角「已隐藏」可以恢复。")
+                all.isNotEmpty() -> PeopleNote("人物都已在本机隐藏，可以在全部人物页底部恢复。", "查看") { openAllPersons(null) }
                 else -> PeopleNote(FN_NO_PERSONS, "刷新") { FnPersons.request("刷新", force = true) }
             }
         }
@@ -219,7 +218,7 @@ internal fun DavDiscoverTab() {
     val imgs = stats.imgs
     val faceTodo = stats.faceTodo   // 不含 AI 已判定无人脸的
     var menuPerson by remember { mutableStateOf<com.hark.shiguang.FacePerson?>(null) }
-    var mergeFrom by remember { mutableStateOf<com.hark.shiguang.FacePerson?>(null) }
+    var folded by remember { mutableStateOf(CollectionLayout.loadDiscoverFolded()) }
     var menuPlace by remember { mutableStateOf<Pair<String, List<Photo>>?>(null) }
     val list = rememberMemList("dav-discover-" + lib.accountId)
     // 1.7.39：WebDAV 发现页下拉刷新 = 立即识别还没识别的照片（不看 Wi-Fi / 充电）+ 重新归类人物
@@ -232,16 +231,23 @@ internal fun DavDiscoverTab() {
         // ================= 回忆（用户 2026-10-23：回忆 / 整理 / 工具 三区）
         item { ZoneHeader("回忆", rise = 1) }
         item { MemoriesRow(stats.memories) }
+        // 1.7.41：「人物 ›」进全部人物页（已隐藏的在那一页底部）、折叠钮、大圆头像、置顶在前
+        val peopleOpen = "people" !in folded
+        val pins = PersonPins.version.let { PersonPins.list(PersonPins.davScope(lib.accountId)) }
+        val ps = PersonOrder.sort(fl.persons, { it.group }, { it.name }, { it.photos.size }, pins)
         item {
-            RowHeader("人物", if (fl.persons.isNotEmpty()) "${fl.persons.size} 位" else "", "识别设置", onAction = { HomeState.showFaceCfg = true },
-                extra = if (fl.hiddenPersons.isNotEmpty()) ("已隐藏 ${fl.hiddenPersons.size}" to { Nav.push(Route.X(ExtScreen.HiddenPersons(lib.accountId))) }) else null)
+            FoldHeader("人物", if (ps.isNotEmpty()) "${ps.size} 位" else "", peopleOpen,
+                onFold = { folded = CollectionLayout.toggled(folded, "people"); CollectionLayout.saveDiscoverFolded(folded) },
+                onOpen = { openAllPersons(lib.accountId) }, action = "识别设置", onAction = { HomeState.showFaceCfg = true })
         }
-        item {
-            if (fl.persons.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                itemsIndexed(fl.persons, key = { _, p -> p.key }) { i, p ->
-                    PersonChip(p.name, fl.cropFile(p.cover).absolutePath, count = p.photos.size, index = i, onLong = { menuPerson = p }) { openDavPerson(lib.accountId, p) }
+        if (peopleOpen) item {
+            if (ps.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                itemsIndexed(ps, key = { _, p -> p.key }) { i, p ->
+                    PersonAvatar(p.name, fl.cropFile(p.cover).absolutePath, pinned = p.group.isNotEmpty() && p.group in pins, index = i,
+                        onName = { HomeState.renameFace = p }, onLong = { menuPerson = p }) { openDavPerson(lib.accountId, p) }
                 }
             }
+            else if (fl.hiddenPersons.isNotEmpty()) PeopleNote("人物都已隐藏，可以在全部人物页底部恢复。", "查看") { openAllPersons(lib.accountId) }
             FaceStatusLine(lib, fl, imgs, faceTodo)   // 用户 2026-10-23 反馈 #7：人脸识别状态 / 原因 / 重试
         }
         if (places.isNotEmpty()) {
@@ -327,20 +333,7 @@ internal fun DavDiscoverTab() {
         }
     }
     }
-    menuPerson?.let { p ->
-        ActionListDialog(p.name.ifEmpty { "未命名人物" }, "${p.photos.size} 张照片", onDismiss = { menuPerson = null }, actions = listOf(
-            "命名" to { menuPerson = null; HomeState.renameFace = p },
-            "合并到其他人物…" to { menuPerson = null; mergeFrom = p },
-            "隐藏（路人）" to { menuPerson = null; FacePersonActions.hide(fl, lib, ctx, p) },
-            "创建相册" to { menuPerson = null; makeDavAlbum(ctx, lib, p.name.ifEmpty { "人物" }, p.photos) },
-        ))
-    }
-    mergeFrom?.let { p ->
-        PersonPicker(fl, exclude = p.key, title = "把「${p.name.ifEmpty { "该人物" }}」合并到…", onDismiss = { mergeFrom = null }) { t ->
-            mergeFrom = null
-            FacePersonActions.merge(fl, lib, from = p, into = t); toast(ctx, "已合并")
-        }
-    }
+    menuPerson?.let { p -> DavPersonMenu(fl, lib, p, onDismiss = { menuPerson = null }) }
     menuPlace?.let { pl ->
         ActionListDialog(pl.first, "${pl.second.size} 张照片", onDismiss = { menuPlace = null }, actions = listOf(
             "创建相册" to { menuPlace = null; makeDavAlbum(ctx, lib, pl.first, pl.second) },
@@ -379,7 +372,7 @@ private fun rememberDiscoverStats(lib: DavLib, fl: com.hark.shiguang.FaceLib): D
     return state.value
 }
 
-private fun makeDavAlbum(ctx: android.content.Context, lib: DavLib, name: String, photos: List<Photo>) {
+internal fun makeDavAlbum(ctx: android.content.Context, lib: DavLib, name: String, photos: List<Photo>) {
     val existing = lib.albums.orEmpty().firstOrNull { it.name == name }
     Ops.launch {
         runCatching {
@@ -390,7 +383,7 @@ private fun makeDavAlbum(ctx: android.content.Context, lib: DavLib, name: String
 }
 
 /** 飞牛: page through a person / place and put every photo into a new NAS album. */
-private fun makeNasAlbum(ctx: android.content.Context, name: String, load: suspend (Int, Int) -> Pair<List<Photo>, Boolean>) {
+internal fun makeNasAlbum(ctx: android.content.Context, name: String, load: suspend (Int, Int) -> Pair<List<Photo>, Boolean>) {
     toast(ctx, "正在创建相册「$name」…")
     Ops.launch {
         runCatching {

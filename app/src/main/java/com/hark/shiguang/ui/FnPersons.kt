@@ -19,7 +19,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hark.shiguang.Diag
 import com.hark.shiguang.FriendlyError
+import com.hark.shiguang.FnPersonEdits
+import com.hark.shiguang.FnPersonHide
 import com.hark.shiguang.NasAccounts
+import com.hark.shiguang.PersonOrder
+import com.hark.shiguang.PersonPins
+import com.hark.shiguang.data.FnClient
+import com.hark.shiguang.data.Person
 import com.hark.shiguang.data.Repo
 
 /**
@@ -68,6 +74,75 @@ internal object FnPersons {
             busy = false
             HomeState.personsLoading = false
         }
+    }
+
+    // ------------------------------------------------------------ 1.7.41 人物整理（合并 / 移出 / 封面 / 置顶都在本机）
+
+    /** 套用本机合并、去掉本机隐藏、按置顶 → 已命名张数 → 未命名张数排好。[all] 为 null（还没加载）时返回 null。读 version 让界面跟着变。 */
+    fun shown(all: List<Person>?): List<Person>? {
+        FnPersonEdits.version; FnPersonHide.version; PersonPins.version
+        val l = all ?: return null
+        val merged = FnPersonEdits.data().apply(l)
+        val hidden = FnPersonHide.ids()
+        return sorted(merged.filter { it.id !in hidden })
+    }
+
+    /** 本机隐藏的人物（合并后的代表）。 */
+    fun hidden(all: List<Person>?): List<Person> {
+        FnPersonEdits.version; FnPersonHide.version
+        val hid = FnPersonHide.ids()
+        return FnPersonEdits.data().apply(all.orEmpty()).filter { it.id in hid }
+    }
+
+    fun sorted(l: List<Person>): List<Person> =
+        PersonOrder.sort(l, { it.id.toString() }, { it.name }, { it.count }, PersonPins.list(PersonPins.fnScope()))
+
+    fun pinned(p: Person): Boolean { PersonPins.version; return PersonPins.has(PersonPins.fnScope(), FnPersonEdits.data().root(p.id).toString()) }
+
+    fun togglePin(ctx: android.content.Context, p: Person) {
+        val on = PersonPins.toggle(PersonPins.fnScope(), FnPersonEdits.data().root(p.id).toString())
+        toast(ctx, if (on) "已置顶" else "已取消置顶")
+    }
+
+    /** 头像：本机设过封面就用那张照片的缩略图，否则用飞牛的人脸小图。 */
+    fun image(p: Person): String? {
+        FnPersonEdits.version
+        val ref = FnPersonEdits.data().cover[FnPersonEdits.data().root(p.id)]
+        if (!ref.isNullOrEmpty()) {
+            val (id, uuid) = ref.split('/', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+            if (id.isNotEmpty() && uuid.isNotEmpty()) return FnClient.absOf("/p/api/v1/stream/p/t/$id/m/$uuid")
+        }
+        return FnClient.abs("/p/api/v1/stream/face/${p.faceId}")
+    }
+
+    /** 改名走飞牛（接口未公开，Repo.renamePerson 依次试几种写法，失败如实提示）。成功后重拉列表。 */
+    fun rename(ctx: android.content.Context, p: Person, name: String) {
+        Ops.launch {
+            runCatching { Repo.renamePerson(p.id, name.trim()) }
+                .onSuccess { toast(ctx, if (name.isBlank()) "已清除名字" else "已命名"); request("改名后", force = true) }
+                .onFailure { failToast(ctx, it, "改名失败") }
+        }
+    }
+
+    /** 本机合并 [from] → [into]，给「撤销」。 */
+    fun merge(ctx: android.content.Context, from: Person, into: Person) {
+        val old = FnPersonEdits.update { it.merge(from.id, into.id) }
+        if (old == null) { toast(ctx, "已经是同一个人物"); return }
+        Diag.log("FACES", "fn merge ${from.id} -> ${into.id} (local)")
+        toastUndo(ctx, "已合并到「${into.name.ifEmpty { from.name.ifEmpty { "未命名" } }}」（仅本机）") { FnPersonEdits.set(old) }
+    }
+
+    /** 本机把照片移出 [p]（这一组），给「撤销」。 */
+    fun removePhotos(ctx: android.content.Context, p: Person, photoIds: List<Int>) {
+        val root = FnPersonEdits.data().root(p.id)
+        val old = FnPersonEdits.update { it.remove(root, photoIds) } ?: return
+        toastUndo(ctx, "已从「${p.name.ifEmpty { "该人物" }}」移出 ${photoIds.size} 张（仅本机）") { FnPersonEdits.set(old) }
+    }
+
+    fun setCover(ctx: android.content.Context, p: Person, photo: com.hark.shiguang.data.Photo) {
+        val root = FnPersonEdits.data().root(p.id)
+        val old = FnPersonEdits.update { it.withCover(root, "${photo.id}/${photo.uuid}") } ?: return
+        toastUndo(ctx, "已设为封面（仅本机）") { FnPersonEdits.set(old) }
     }
 
     /** [FACES] 日志行（单测）：服务端条数、因 0 张丢掉的条数、最后显示的人数；服务端返回空时附上字段名方便判断接口是否变了。 */

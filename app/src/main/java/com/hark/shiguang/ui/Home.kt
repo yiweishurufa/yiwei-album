@@ -233,7 +233,7 @@ fun HomeScreen() {
         val ctx = LocalContext.current
         InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { HomeState.renamePerson = null }) { v ->
             HomeState.renamePerson = null
-            Ops.launch { runCatching { Repo.renamePerson(p.id, v.trim()) }.onSuccess { toast(ctx, "已命名"); FnPersons.request("改名后", force = true) }.onFailure { failToast(ctx, it, "失败") } }
+            FnPersons.rename(ctx, p, v)
         }
     }
 }

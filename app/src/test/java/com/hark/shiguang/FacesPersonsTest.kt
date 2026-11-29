@@ -81,7 +81,7 @@ class FacesPersonsTest {
     @Test fun fnPeopleRowAlwaysShown() {
         val d = src("ui${File.separator}HomeDiscover.kt")
         assertFalse("飞牛发现页人物一栏不能只在有人物时显示", d.contains("if (ps.isNotEmpty() || hiddenIds.isNotEmpty())"))
-        assertTrue(d.contains("PersonChipSkeleton()")); assertTrue(d.contains("FN_NO_PERSONS")); assertTrue(d.contains("\"重试\""))
+        assertTrue(d.contains("PersonAvatarSkeleton()")); assertTrue(d.contains("FN_NO_PERSONS")); assertTrue(d.contains("\"重试\""))
     }
 
     // ------------------------------------------------------------ WebDAV：发现页不等联网就聚类、有日志

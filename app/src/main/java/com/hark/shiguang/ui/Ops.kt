@@ -384,8 +384,9 @@ fun DavAlbumPicker(lib: com.hark.shiguang.DavLib, onDismiss: () -> Unit, onPick:
     if (creating) CreateAlbumDialog(onDismiss = { creating = false }, create = { name -> lib.createAlbum(name) }, onPick = onPick)
 }
 
+/** 1.7.41：飞牛人物进人物详情页（大头像 + 命名 / 置顶 / 合并 / 移出 / 封面），不再是普通合集页。 */
 fun openPerson(p: com.hark.shiguang.data.Person) {
-    Nav.push(Route.Collection(p.name.ifEmpty { "未命名" }, "${p.count} 张照片", PhotoSource(pageSize = 100) { o, l -> Repo.personPhotos(p.id, o, l) }))
+    Nav.push(Route.X(ExtScreen.FnPerson(p.id)))
 }
 
 /**

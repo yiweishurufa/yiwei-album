@@ -28,6 +28,10 @@ sealed class ExtScreen(val dark: Boolean = false) {
     data class Person(val accountId: String, val key: String, val group: String) : ExtScreen()
     data class HiddenPersons(val accountId: String) : ExtScreen()
     data object FnHiddenPersons : ExtScreen()
+    /** 1.7.41 全部人物（ui/Persons.kt）；[accountId] 为 null = 飞牛。 */
+    data class AllPersons(val accountId: String?) : ExtScreen()
+    /** 1.7.41 飞牛人物详情（ui/Persons.kt）。 */
+    data class FnPerson(val id: Int) : ExtScreen()
     data object HiddenAlbum : ExtScreen()
     data class Map(val dav: Boolean) : ExtScreen()
     data class Edit(val photo: Photo) : ExtScreen(dark = true)
@@ -45,6 +49,8 @@ fun ExtHost(s: ExtScreen) {
         is ExtScreen.Person -> PersonScreen(s)
         is ExtScreen.HiddenPersons -> HiddenPersonsScreen(s.accountId)
         ExtScreen.FnHiddenPersons -> FnHiddenPersonsScreen()
+        is ExtScreen.AllPersons -> AllPersonsScreen(s.accountId)
+        is ExtScreen.FnPerson -> FnPersonScreen(s.id)
         ExtScreen.HiddenAlbum -> HiddenAlbumScreen()
         is ExtScreen.Map -> PhotoMapScreen(s.dav)
         is ExtScreen.Edit -> EditScreen(s.photo)
@@ -83,7 +89,7 @@ private fun FaceLib.find(key: String, group: String): FacePerson? =
  * The one place for WebDAV person hide / unhide / merge (AI tab long-press, person detail page,
  * hidden-persons page). The order is fixed here — rename an unnamed target, resolve the survivor by
  * group (not just key), merge via [FaceEdits], then re-cluster — so no entry point can drift.
- * 飞牛 persons stay separate ([FnPersonHide] is local-only hiding; the NAS has no merge API).
+ * 飞牛 persons stay separate ([FnPersonHide] / [FnPersonEdits] are local-only; the NAS merge API is undocumented).
  */
 object FacePersonActions {
     fun hide(fl: FaceLib, lib: DavLib, ctx: android.content.Context, p: FacePerson) {
@@ -91,6 +97,18 @@ object FacePersonActions {
     }
     fun unhide(fl: FaceLib, lib: DavLib, ctx: android.content.Context, p: FacePerson) {
         fl.edits.hide(p, false); fl.cluster(lib); toast(ctx, "已取消隐藏")
+    }
+    /** 1.7.41 置顶：先给人物一个手动分组（重新识别后不丢），按分组 id 记在本机。 */
+    fun togglePin(fl: FaceLib, lib: DavLib, ctx: android.content.Context, p: FacePerson) {
+        val g = fl.edits.ensureGroup(p); fl.edits.save()
+        val on = PersonPins.toggle(PersonPins.davScope(lib.accountId), g)
+        if (p.group != g) fl.cluster(lib)
+        toast(ctx, if (on) "已置顶" else "已取消置顶")
+    }
+    /** 1.7.41 设为封面：用这个人在 [photo] 里的那张脸。 */
+    fun setCover(fl: FaceLib, lib: DavLib, ctx: android.content.Context, p: FacePerson, photo: Photo) {
+        if (fl.edits.setCover(p, photo.cloudPath)) { fl.cluster(lib); toast(ctx, "已设为封面") }
+        else toast(ctx, "这张照片里没有找到这个人的脸")
     }
     /** Merges [from] into [into] and returns the surviving person. Callers keep their own toast / regroup. */
     fun merge(fl: FaceLib, lib: DavLib, from: FacePerson, into: FacePerson): FacePerson {
@@ -115,14 +133,23 @@ private fun PersonScreen(s: ExtScreen.Person) {
     var renaming by remember { mutableStateOf(false) }
     var merging by remember { mutableStateOf(false) }
     val hidden = p != null && fl.hiddenPersons.any { it.key == p.key }
+    PersonPins.version
+    val pinned = p != null && PersonPins.has(PersonPins.davScope(s.accountId), p.group)
     fun regroup(done: String) { fl.cluster(lib); toast(ctx, done) }
     DisposableEffect(p?.key) {
         val cur = p
         SelExtra.actions = if (cur == null) emptyList() else listOf(
             SelExtraAction(KI.minusCircle(), "移出人物") { l ->
                 group = fl.edits.ensureGroup(cur)
-                fl.edits.removePhotos(cur, l.map { it.cloudPath }.toSet())
-                Selection.clear(); regroup("已从「${cur.name.ifEmpty { "该人物" }}」移出 ${l.size} 张")
+                val paths = l.map { it.cloudPath }.toSet()
+                val ids = fl.edits.facesIn(cur, paths)
+                fl.edits.removePhotos(cur, paths)
+                Selection.clear(); fl.cluster(lib)
+                // 1.7.41：移出给「撤销」（以前只能去菜单里「撤销移出」）
+                toastUndo(ctx, "已从「${cur.name.ifEmpty { "该人物" }}」移出 ${l.size} 张") { fl.edits.unexclude(ids); fl.cluster(lib) }
+            },
+            SelExtraAction(KI.person(), "设为封面") { l ->
+                if (l.size != 1) toast(ctx, "请只选一张照片") else { FacePersonActions.setCover(fl, lib, ctx, cur, l[0]); Selection.clear() }
             },
             // 第 4 批：拆分人物——选中照片里的脸拆成一个新人物（「这是另一个人」，不是「这张不是 TA」）。
             // 全选时不拆（拆完原人物就空了）；拆完调 cluster() 重新归类。
@@ -144,22 +171,24 @@ private fun PersonScreen(s: ExtScreen.Person) {
             val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
             PhotoGrid(entries, HomeState.columns.coerceIn(3, 5), false, onEnd = {}, onOpen = { Nav.push(Route.Viewer(photos, it)) }, top = top, bottom = 40.dp,
                 header = {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(64.dp).clip(CircleShape).background(C.Surface2)) { NetImage(fl.cropFile(p.cover).absolutePath, Modifier.fillMaxSize()) }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name.ifEmpty { "未命名" }, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            Text("${photos.size} 张 · 长按照片可移出" + if (hidden) " · 已隐藏" else "", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
+                    // 1.7.41：大头像 + 名字 + 张数（参考飞牛相册人物详情）；没名字时「添加名字」直接命名
+                    PersonHero(fl.cropFile(p.cover).absolutePath, p.name, "${photos.size} 张" + if (hidden) " · 已隐藏" else "", pinned,
+                        note = "长按照片可移出、设为封面或拆分为新人物") { renaming = true }
                 })
         }
         ExtTop(p?.name?.ifEmpty { "未命名" } ?: "人物") {
             if (p != null) Box {
                 RoundIcon(KI.moreH(), size = 40.dp, desc = "更多") { menu = true }
                 AppDropdownMenu(menu, { menu = false }, Modifier.background(C.Surface2)) {
-                    DropdownMenuItem({ Text("命名", color = C.Text) }, { menu = false; renaming = true })
+                    DropdownMenuItem({ Text(if (p.name.isEmpty()) "添加名字" else "改名", color = C.Text) }, { menu = false; renaming = true })
+                    DropdownMenuItem({ Text(if (pinned) "取消置顶" else "置顶", color = C.Text) }, {
+                        menu = false; group = fl.edits.ensureGroup(p); FacePersonActions.togglePin(fl, lib, ctx, p)
+                    })
                     DropdownMenuItem({ Text("合并到其他人物…", color = C.Text) }, { menu = false; merging = true })
+                    if (p.group.isNotEmpty() && fl.edits.cover.containsKey(p.group)) DropdownMenuItem({ Text("恢复默认封面", color = C.Text) }, {
+                        menu = false; fl.edits.cover.remove(p.group); fl.edits.save(); fl.cluster(lib)
+                    })
+                    else DropdownMenuItem({ Text("换封面…", color = C.Text) }, { menu = false; toast(ctx, "长按选一张照片，再点底部的「设为封面」") })
                     // 第 4 批：撤销移出——移出时记下了原分组（FaceEdits.excludedFrom），这里按组恢复。以前移出是永久的，没有撤销入口。
                     val undoIds = if (p.group.isNotEmpty()) fl.edits.excludedForGroup(p.group) else emptyList()
                     if (undoIds.isNotEmpty()) DropdownMenuItem({ Text("撤销移出（${undoIds.size} 张）", color = C.Text) }, {
@@ -219,14 +248,13 @@ private fun HiddenPersonsScreen(accountId: String) {
 
 @Composable
 private fun FnHiddenPersonsScreen() {
-    FnPersonHide.version
-    val hidden = HomeState.persons.orEmpty().filter { FnPersonHide.has(it.id) }
+    val hidden = FnPersons.hidden(HomeState.persons)
     Column(Modifier.fillMaxSize().appBackground()) {
         ExtTop("已隐藏的人物", "${hidden.size} 位 · 只在本机隐藏")
         if (hidden.isEmpty()) StateMessage(LI.person(), "没有隐藏的人物", "在人物上长按选「隐藏（路人）」。")
         else LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
             items(hidden, key = { it.id }) { p ->
-                PersonListRow(com.hark.shiguang.data.FnClient.abs("/p/api/v1/stream/face/${p.faceId}"), p.name.ifEmpty { "未命名" }, "${p.count} 张", onOpen = { openPerson(p) }) { FnPersonHide.set(p.id, false) }
+                PersonListRow(FnPersons.image(p), p.name.ifEmpty { "未命名" }, "${p.count} 张", onOpen = { openPerson(p) }) { FnPersonHide.set(p.id, false) }
             }
         }
     }
