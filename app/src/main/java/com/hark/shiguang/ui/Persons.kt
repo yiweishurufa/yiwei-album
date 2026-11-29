@@ -31,6 +31,9 @@ import com.hark.shiguang.*
 import com.hark.shiguang.data.Person
 import com.hark.shiguang.data.Photo
 import com.hark.shiguang.data.Repo
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /*
@@ -95,7 +98,8 @@ internal fun AllPersonsScreen(accountId: String?) {
 
 @Composable
 private fun FnAllPersons() {
-    LaunchedEffect(Unit) { FnPersons.request("全部人物") }
+    // 1.7.42：进页面必定请求；状态被清空 / 加载被作废后自动补拉（以前只在 LaunchedEffect(Unit) 里请求一次，之后骨架可能永远挂着）
+    EnsureFnPersons("全部人物")
     val all = HomeState.persons
     val shown = FnPersons.shown(all)
     val hidden = FnPersons.hidden(all)
@@ -104,8 +108,13 @@ private fun FnAllPersons() {
     val items = shown?.map { p ->
         PItem("f" + p.id, p.name, p.count, FnPersons.image(p), FnPersons.pinned(p), onClick = { openPerson(p) }, onLong = { menu = p }, onName = { naming = p })
     }
-    PersonsGridPage(items, loading = all == null || HomeState.personsLoading, error = if (all.isNullOrEmpty()) HomeState.personsError else null,
-        onRetry = { FnPersons.request("重试", force = true) }, hiddenCount = hidden.size, onHidden = { Nav.push(Route.X(ExtScreen.FnHiddenPersons)) },
+    val loading = all == null || HomeState.personsLoading
+    val err = if (all.isNullOrEmpty()) HomeState.personsError else null
+    val waited = skeletonWaited(items.isNullOrEmpty() && loading && err == null, FnPersons.attempt)
+    val view = PersonsLoad.view(items?.size, loading, err, waited)
+    LogPersonsView("fn", view, items?.size, err)
+    PersonsGridPage(items, view, err, onRetry = { FnPersons.request("全部人物·重试", force = true) },
+        hiddenCount = hidden.size, onHidden = { Nav.push(Route.X(ExtScreen.FnHiddenPersons)) },
         emptyText = FN_NO_PERSONS, note = "合并、移出照片、换封面只在本机生效；名字会同步到飞牛。")
     menu?.let { p -> FnPersonMenu(p, onDismiss = { menu = null }) }
     naming?.let { p ->
@@ -116,9 +125,25 @@ private fun FnAllPersons() {
 
 @Composable
 private fun DavAllPersons(accountId: String) {
+    val ctx = LocalContext.current
     val fl = remember(accountId) { Faces.lib(accountId) }
     val lib = remember(accountId) { Dav.lib(accountId) }
-    LaunchedEffect(accountId) { if (fl.persons.isEmpty()) Faces.clusterNow(fl, lib, "全部人物") }
+    var tick by remember { mutableIntStateOf(0) }
+    // 1.7.42：以前只在人物为空时按「当时的」索引聚类一次（索引还没读进来就聚出 0 人，之后没人再算）。
+    // 现在：先按已有索引归类（为空就强制），索引读进来 / 变化后再归类一次；后台识别期间不再一直显示骨架。
+    LaunchedEffect(accountId, tick) {
+        Diag.log("FACES", "all persons page (dav) open: ${fl.persons.size} persons, ${fl.faces.size} photos with faces, ${lib.photos.size} items, running=${fl.running}")
+        launch {
+            androidx.compose.runtime.snapshotFlow { lib.photos.size }.distinctUntilChanged().collect { n ->
+                if (n > 0 && fl.faces.isNotEmpty()) Faces.clusterNow(fl, lib, "全部人物·索引 $n 项")
+            }
+        }
+        Faces.clusterNow(fl, lib, "全部人物", force = fl.persons.isEmpty())
+        try { lib.ensure() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
+            Diag.log("FACES", "all persons page (dav): index refresh failed: ${e.javaClass.simpleName}: ${Diag.mask(e.message.orEmpty())}")
+        }
+        Faces.clusterNow(fl, lib, "全部人物·刷新后")
+    }
     PersonPins.version
     val pins = PersonPins.list(PersonPins.davScope(accountId))
     val sorted = PersonOrder.sort(fl.persons, { it.group }, { it.name }, { it.photos.size }, pins)
@@ -128,32 +153,51 @@ private fun DavAllPersons(accountId: String) {
         PItem("d" + p.key, p.name, p.photos.size, fl.cropFile(p.cover).absolutePath, p.group.isNotEmpty() && p.group in pins,
             onClick = { openDavPerson(accountId, p) }, onLong = { menu = p }, onName = { naming = p })
     }
-    PersonsGridPage(items, loading = fl.persons.isEmpty() && (fl.running || fl.clustering), error = null, onRetry = {},
+    // 骨架只在「正在归类」时显示（几秒）；后台识别（可能几个小时）期间显示识别进度
+    val loading = fl.persons.isEmpty() && fl.clustering
+    val err = fl.error.ifEmpty { null }.takeIf { items.isEmpty() }
+    val waited = skeletonWaited(items.isEmpty() && loading, tick)
+    val view = PersonsLoad.view(items.size, loading, err, waited, working = fl.running)
+    LogPersonsView("dav", view, items.size, err)
+    val retry = { fl.error = ""; tick++; Faces.refresh(ctx, lib, "全部人物·重试") }
+    PersonsGridPage(items, view, err, onRetry = retry,
         hiddenCount = fl.hiddenPersons.size, onHidden = { Nav.push(Route.X(ExtScreen.HiddenPersons(accountId))) },
-        emptyText = "还没有识别出人物。回到发现页，人脸识别会在连着 Wi-Fi 时整理；也可以在发现页下拉立即识别。", note = "")
+        emptyText = "还没有识别出人物。人脸识别会在连着 Wi-Fi 时自动进行；也可以点下面立即识别。", note = "",
+        working = "人脸识别 " + (if (fl.total > 0) "${fl.done}/${fl.total} 张" else "进行中") + (if (fl.status.isNotEmpty()) " · ${fl.status}" else "") +
+            "。识别出的人会自动出现在这里。",
+        emptyAction = "立即识别" to retry)
     menu?.let { p -> DavPersonMenu(fl, lib, p, onDismiss = { menu = null }) }
     naming?.let { p -> InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { naming = null }) { v -> naming = null; fl.rename(p, v) } }
 }
 
+/** 1.7.42：[FACES] 诊断日志记录全部人物页显示状态的每次变化（开始 = 骨架、结果 = 网格 / 空、失败 / 超时带原因）。 */
+@Composable
+private fun LogPersonsView(src: String, view: PersonsView, count: Int?, err: String?) {
+    LaunchedEffect(view) { Diag.log("FACES", "all persons page ($src): $view, ${count ?: "none"} persons" + if (err != null) ", error: ${Diag.mask(err)}" else "") }
+}
+
 @Composable
 private fun PersonsGridPage(
-    items: List<PItem>?, loading: Boolean, error: String?, onRetry: () -> Unit,
+    items: List<PItem>?, view: PersonsView, error: String?, onRetry: () -> Unit,
     hiddenCount: Int, onHidden: () -> Unit, emptyText: String, note: String,
+    working: String = "", emptyAction: Pair<String, () -> Unit>? = null,
 ) {
     var q by rememberSaveable { mutableStateOf("") }
     val (named, unnamed) = remember(items, q) { PersonOrder.sections(items.orEmpty(), { it.name }, q) }
     val total = items?.size ?: 0
     Column(Modifier.fillMaxSize().appBackground()) {
         ExtTop("人物", if (total > 0) "$total 位" else "")
-        when {
-            items.isNullOrEmpty() && error != null -> ErrorState(error, onRetry = onRetry)
-            items == null || (items.isEmpty() && loading) -> LazyVerticalGrid(GridCells.Adaptive(CoverSize.personBig + Space.l), userScrollEnabled = false,
+        when (view) {
+            PersonsView.ERROR -> ErrorState(error, onRetry = onRetry)
+            PersonsView.TIMEOUT -> ErrorState(PersonsLoad.TIMEOUT_TEXT, onRetry = onRetry)
+            PersonsView.SKELETON -> LazyVerticalGrid(GridCells.Adaptive(CoverSize.personBig + Space.l), userScrollEnabled = false,
                 contentPadding = PaddingValues(Space.m)) { items(9) { Box(Modifier.padding(vertical = Space.s), contentAlignment = Alignment.Center) { PersonAvatarSkeleton() } } }
-            items.isEmpty() -> {
+            PersonsView.WORKING -> StateMessage(KI.person(), "正在识别人物", working)
+            PersonsView.EMPTY -> {
                 if (hiddenCount > 0) StateMessage(KI.person(), "人物都已隐藏", "隐藏的人物可以在这里恢复。", action = "已隐藏的人物（$hiddenCount）", onAction = onHidden)
-                else StateMessage(KI.person(), "还没有人物", emptyText)
+                else StateMessage(KI.person(), "还没有人物", emptyText, action = emptyAction?.first, onAction = emptyAction?.second)
             }
-            else -> {
+            PersonsView.GRID -> {
                 Field(null, q, { q = it }, KI.search(), "搜索名字", ime = ImeAction.Search, modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs))
                 LazyVerticalGrid(GridCells.Adaptive(CoverSize.personBig + Space.l), Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = Space.s, end = Space.s, bottom = 40.dp + Space.xl)) {
@@ -283,14 +327,19 @@ internal class FnPersonLoader(private val members: List<Int>, private val remove
     }
 
     private suspend fun loadAll(): List<Photo> {
-        val lists = members.map { id ->
-            val out = ArrayList<Photo>(); var o = 0
-            while (out.size < CAP) {
-                val (l, more) = Repo.personPhotos(id, o, PAGE)
-                out.addAll(l); o += l.size
-                if (!more || l.isEmpty()) break
-            }
-            out
+        // 1.7.42：几位并行拉（以前一位一位串行，合并了几位大人物时要等很久才出第一屏）
+        val lists = kotlinx.coroutines.coroutineScope {
+            members.map { id ->
+                async {
+                    val out = ArrayList<Photo>(); var o = 0
+                    while (out.size < CAP) {
+                        val (l, more) = Repo.personPhotos(id, o, PAGE)
+                        out.addAll(l); o += l.size
+                        if (!more || l.isEmpty()) break
+                    }
+                    out
+                }
+            }.awaitAll()
         }
         return PersonOrder.mergePhotos(lists, { it.id }, { it.time }, removed())
     }
@@ -300,7 +349,7 @@ internal class FnPersonLoader(private val members: List<Int>, private val remove
 internal fun FnPersonScreen(id: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { FnPersons.request("人物详情") }
+    EnsureFnPersons("人物详情")
     FnPersonEdits.version; FnPersonHide.version; PersonPins.version
     val all = HomeState.persons
     val edits = FnPersonEdits.data()
@@ -330,6 +379,12 @@ internal fun FnPersonScreen(id: Int) {
         )
         onDispose { SelExtra.actions = emptyList() }
     }
+    // 1.7.42：照片骨架也有出口——20 秒还没拿到第一屏就显示「加载超时 · 重试」
+    var retryTick by remember { mutableIntStateOf(0) }
+    val photosWaited = skeletonWaited(src.photos.isEmpty() && src.loading, src to retryTick)
+    LaunchedEffect(src.photos.isEmpty(), src.loading, src.error) {
+        if (src.started) Diag.log("FACES", "fn person $id page: ${src.photos.size} photos, loading=${src.loading}" + (src.error?.let { ", error: ${Diag.mask(it)}" } ?: "") + ", members=${members.size}")
+    }
     val backdrop = remember { GlassBackdrop() }
     Box(Modifier.fillMaxSize().appBackground()) {
         val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
@@ -341,8 +396,10 @@ internal fun FnPersonScreen(id: Int) {
             when {
                 all == null && HomeState.personsError != null -> ErrorState(HomeState.personsError, onRetry = { FnPersons.request("重试", force = true) })
                 p == null && all != null -> StateMessage(KI.person(), "人物已不存在", "可能已在飞牛上删除或重新识别，回到人物列表看看。")
+                src.photos.isEmpty() && src.loading && photosWaited >= PersonsLoad.TIMEOUT_MS ->
+                    ErrorState(PersonsLoad.TIMEOUT_TEXT, onRetry = { retryTick++; scope.launch { src.refresh() } })
                 src.photos.isEmpty() && src.loading -> SkeletonGrid(cols, topPad)
-                src.photos.isEmpty() && src.error != null -> ErrorState(src.error, onRetry = { scope.launch { src.refresh() } })
+                src.photos.isEmpty() && src.error != null -> ErrorState(src.error, onRetry = { retryTick++; scope.launch { src.refresh() } })
                 else -> PhotoGrid(entries, cols, src.loading, onEnd = { scope.launch { src.next() } }, onOpen = { Nav.push(Route.Viewer(shown, it)) },
                     state = grid, top = topPad, bottom = 40.dp, header = header)
             }

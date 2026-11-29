@@ -58,7 +58,7 @@ internal fun CollectionsTab(dav: Boolean) {
     var fnMemories by remember { mutableStateOf<List<MemoryGroup>>(emptyList()) }
     if (!dav) {
         LaunchedEffect(Unit) { if (HomeState.albums == null) runCatching { Repo.albums() }.onSuccess { HomeState.albums = it } }
-        LaunchedEffect(Unit) { FnPersons.request("合集页") }   // 1.7.39：失败显示原因 + 重试，不再记成空列表
+        EnsureFnPersons("合集页")   // 1.7.39：失败显示原因 + 重试；1.7.42：状态被清空后自动补拉
         LaunchedEffect(Unit) { if (HomeState.places == null) loadPlacesWithRetry() }
         LaunchedEffect(Unit) { scene = runCatching { NasX.smartCategories("scene") }.getOrDefault(emptyList()) }
         LaunchedEffect(Unit) { info = runCatching { NasX.smartCategories("information") }.getOrDefault(emptyList()) }
@@ -187,9 +187,16 @@ private fun PeopleRow() {
         InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { naming = null }) { v -> naming = null; FnPersons.rename(ctx, p, v) }
     }
     // 1.7.39：失败时显示原因 + 重试（以前失败被当成「没有人物」）
-    val err = HomeState.personsError
-    if (err != null && all.isNullOrEmpty()) { PeopleNote(err, "重试", danger = true) { FnPersons.request("重试", force = true) }; return }
-    if (ps != null && ps.isEmpty() && !HomeState.personsLoading) { EmptyCard(if (all.isNullOrEmpty()) FN_NO_PERSONS else "人物都已在本机隐藏，可以在全部人物页底部恢复。"); return }
+    val err = if (all.isNullOrEmpty()) HomeState.personsError else null
+    // 1.7.42：显示什么统一由 PersonsLoad.view 决定，骨架最多 20 秒
+    val loading = all == null || HomeState.personsLoading
+    val waited = skeletonWaited(ps.isNullOrEmpty() && loading && err == null, FnPersons.attempt)
+    when (PersonsLoad.view(ps?.size, loading, err, waited)) {
+        PersonsView.ERROR -> { PeopleNote(err.orEmpty(), "重试", danger = true) { FnPersons.request("重试", force = true) }; return }
+        PersonsView.TIMEOUT -> { PeopleNote(PersonsLoad.TIMEOUT_TEXT, "重试", danger = true) { FnPersons.request("超时重试", force = true) }; return }
+        PersonsView.EMPTY, PersonsView.WORKING -> { EmptyCard(if (all.isNullOrEmpty()) FN_NO_PERSONS else "人物都已在本机隐藏，可以在全部人物页底部恢复。"); return }
+        else -> Unit
+    }
     LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         if (ps.isNullOrEmpty()) items(4) { PersonAvatarSkeleton() }
         else itemsIndexed(ps, key = { _, p -> p.id }) { i, p ->

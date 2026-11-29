@@ -71,7 +71,7 @@ internal fun DiscoverTab() {
     }
     LaunchedEffect(Unit) { if (HomeState.places == null) loadPlacesWithRetry() }
     // 1.7.39：人物统一走 FnPersons（失败显示原因 + 重试，不再记成空列表、整栏消失）
-    LaunchedEffect(Unit) { FnPersons.request("发现页") }
+    EnsureFnPersons("发现页")   // 1.7.42：进页面请求，状态被清空后自动补拉
     // 1.0.9: optional AI labelling of NAS photos runs alongside, same ScanPolicy rules (waits instead of quitting)
     // 1.0.2: 重复/相似 detection belongs to 整理 — ask 飞牛 to re-check at most once every 12 h (server-side, incremental)
     LaunchedEffect(Unit) {
@@ -84,6 +84,12 @@ internal fun DiscoverTab() {
     val places = HomeState.places
     var fnMemories by remember { mutableStateOf<List<MemoryGroup>>(emptyList()) }
     LaunchedEffect(HomeState.timeline.days) { fnMemories = runCatching { OnThisDay.loadFn(HomeState.timeline, NasAccounts.currentId) }.getOrDefault(emptyList()) }
+    val all = HomeState.persons
+    val ps = FnPersons.shown(all).orEmpty()
+    val err = HomeState.personsError
+    // 1.7.42：骨架最多 20 秒，之后显示「加载超时 · 重试」（PersonsLoad.view）
+    val pWaited = skeletonWaited(ps.isEmpty() && (all == null || HomeState.personsLoading) && !(err != null && all.isNullOrEmpty()), FnPersons.attempt)
+    val pView = PersonsLoad.view(if (all == null) null else ps.size, all == null || HomeState.personsLoading, if (all.isNullOrEmpty()) err else null, pWaited)
     // 1.7.39：飞牛发现页下拉刷新——重新拉人物和地点（以前没有，人物没出来时只能杀掉 App 重进）
     PullRefreshBox(enabled = !HomeState.personsLoading, onRefresh = {
         FnPersons.request("下拉刷新", force = true)
@@ -96,9 +102,6 @@ internal fun DiscoverTab() {
         // ================= 回忆（用户 2026-10-23：回忆 / 整理 / 工具 三区）
         item { ZoneHeader("回忆", rise = 1) }
         item { MemoriesRow(fnMemories) }
-        val all = HomeState.persons
-        val ps = FnPersons.shown(all).orEmpty()
-        val err = HomeState.personsError
         val peopleOpen = "people" !in folded
         // 1.7.39：人物一栏常驻（加载中骨架、失败原因 + 重试、为空说明）
         // 1.7.41：参考飞牛相册——「人物 ›」进全部人物页，右侧折叠钮（本机记住），大圆头像，未命名点「添加名字」直接命名
@@ -107,18 +110,19 @@ internal fun DiscoverTab() {
                 onFold = { folded = CollectionLayout.toggled(folded, "people"); CollectionLayout.saveDiscoverFolded(folded) }, onOpen = { openAllPersons(null) })
         }
         if (peopleOpen) item {
-            when {
-                ps.isNotEmpty() -> LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+            when (pView) {
+                PersonsView.GRID -> LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     itemsIndexed(ps, key = { _, p -> p.id }) { i, p ->
                         PersonAvatar(p.name, FnPersons.image(p), pinned = FnPersons.pinned(p), index = i, onName = { HomeState.renamePerson = p }, onLong = { menuPerson = p }) { openPerson(p) }
                     }
                 }
-                err != null && all.isNullOrEmpty() -> PeopleNote(err, "重试", danger = true) { FnPersons.request("重试", force = true) }
-                all == null || HomeState.personsLoading -> LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs), userScrollEnabled = false) {
+                PersonsView.ERROR -> PeopleNote(err.orEmpty(), "重试", danger = true) { FnPersons.request("重试", force = true) }
+                PersonsView.TIMEOUT -> PeopleNote(PersonsLoad.TIMEOUT_TEXT, "重试", danger = true) { FnPersons.request("超时重试", force = true) }
+                PersonsView.SKELETON -> LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs), userScrollEnabled = false) {
                     items(4) { PersonAvatarSkeleton() }
                 }
-                all.isNotEmpty() -> PeopleNote("人物都已在本机隐藏，可以在全部人物页底部恢复。", "查看") { openAllPersons(null) }
-                else -> PeopleNote(FN_NO_PERSONS, "刷新") { FnPersons.request("刷新", force = true) }
+                else -> if (!all.isNullOrEmpty()) PeopleNote("人物都已在本机隐藏，可以在全部人物页底部恢复。", "查看") { openAllPersons(null) }
+                    else PeopleNote(FN_NO_PERSONS, "刷新") { FnPersons.request("刷新", force = true) }
             }
         }
         // 地点：没有地点时整块不显示；地图入口只留标题右侧这一个
