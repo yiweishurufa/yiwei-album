@@ -62,7 +62,10 @@ object BackupRunner {
      * B23: viaQueue used to count an enqueue as "done" at once — now the result separates enqueued from
      * completed, lists failures, and [lastResult] never claims success when something failed.
      */
-    suspend fun run(c: Context, viaQueue: Boolean): Result = lock.withLock {
+    // 1.7.49（审计 P1-4）：「立即备份」从界面协程（主线程）调进来，以前整段（含几千次 MediaStore 查询）都在主线程跑 → 卡死 / ANR。
+    suspend fun run(c: Context, viaQueue: Boolean): Result = kotlinx.coroutines.withContext(Dispatchers.IO) { runLocked(c, viaQueue) }
+
+    private suspend fun runLocked(c: Context, viaQueue: Boolean): Result = lock.withLock {
         ensureClient()
         if (FnClient.baseUrl.isEmpty()) { lastResult = "未连接飞牛"; return Result(0, 0, listOf("未连接飞牛")) }
         // 1.7.44（审计 P0-3）：失败的照片留在待传清单里下次补传，游标只越过已经记进清单的照片（见 BackupLedger）

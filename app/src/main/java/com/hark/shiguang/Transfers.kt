@@ -161,6 +161,46 @@ object LocalMediaReader {
      * 1.7.44：重新读出备份待传清单里的照片（[BackupLedger]）。手机里已经删掉 / 读不到的不返回，调用方据此把它们移出清单。
      */
     fun byLedger(c: Context, entries: List<BackupLedger.Entry>): List<LocalMedia> {
+        // 1.7.49（审计 P1-4）：以前每个条目一次 query（「把已有照片也备份」后几千次）。现在按集合分批 _ID IN (…) 查，
+        // 认不出编号的 uri 仍逐条查。
+        val (batches, single) = ledgerBatches(entries.map { it.uri })
+        val byUri = entries.associateBy { it.uri }
+        val out = ArrayList<LocalMedia>(entries.size)
+        val bproj = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.MIME_TYPE)
+        batches.forEach { (coll, ids) ->
+            ids.chunked(BATCH).forEach { chunk ->
+                val ok = runCatching {
+                    val base = Uri.parse(coll)
+                    c.contentResolver.query(base, bproj, "${MediaStore.MediaColumns._ID} IN (${chunk.joinToString(",") { "?" }})", chunk.map { it.toString() }.toTypedArray(), null)?.use { cur ->
+                        while (cur.moveToNext()) {
+                            val id = cur.getLong(0); val key = "$coll/$id"
+                            val e = byUri[key] ?: continue
+                            val uri = Uri.parse(key)
+                            out += LocalMedia(uri, cur.getString(1) ?: "$id", cur.getLong(2), cur.getString(3) ?: "", e.taken)
+                        }
+                    } != null
+                }.getOrDefault(false)
+                if (!ok) out += byLedgerOneByOne(c, chunk.mapNotNull { byUri["$coll/$it"] })
+            }
+        }
+        out += byLedgerOneByOne(c, single.mapNotNull { byUri[it] })
+        return out
+    }
+
+    private const val BATCH = 400
+
+    /** 把 content://…/<集合>/<id> 按集合分组（单测）。返回 (集合 → id 列表, 认不出编号的 uri)。 */
+    internal fun ledgerBatches(uris: List<String>): Pair<Map<String, List<Long>>, List<String>> {
+        val m = LinkedHashMap<String, MutableList<Long>>(); val single = ArrayList<String>()
+        for (u in uris) {
+            val i = u.lastIndexOf('/')
+            val id = if (i > 0 && u.startsWith("content://")) u.substring(i + 1).toLongOrNull() else null
+            if (id == null) single += u else m.getOrPut(u.substring(0, i)) { ArrayList() }.add(id)
+        }
+        return m to single
+    }
+
+    private fun byLedgerOneByOne(c: Context, entries: List<BackupLedger.Entry>): List<LocalMedia> {
         val proj = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.MIME_TYPE)
         return entries.mapNotNull { e ->
             runCatching {
