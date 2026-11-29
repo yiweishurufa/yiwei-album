@@ -65,13 +65,15 @@ fun EditScreen(p: Photo) {
     var crop by remember { mutableStateOf(RectF(0f, 0f, 1f, 1f)) }   // fraction of the rotated image
     var tool by remember { mutableIntStateOf(0) }         // 0 crop, 1 adjust
     var saving by remember { mutableStateOf(false) }
+    /** 1.7.49（审计 P1-7）：编辑页自己的栈 key。保存在 App 级协程里跑，用户中途返回后完成时不能再无条件出栈（会把大图也弹掉）。 */
+    val myKey = remember { Nav.topKey() }
     val rotated = remember(src, rot) { src?.let { rotate(it, rot) } }
     LaunchedEffect(rotated, aspect) { rotated?.let { crop = fitAspect(aspect, it.width.toFloat() / it.height) } }
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             // 1.6.4：与大图同一套 44dp 半透明圆钮；标题 titleMedium；「另存」是主按钮（强调色、按下缩放、≥40dp 高）
-            RoundIcon(KI.close(), bg = Color(0x26FFFFFF), tint = Color.White, size = 44.dp, desc = "关闭") { Nav.pop() }
+            RoundIcon(KI.close(), bg = Color(0x26FFFFFF), tint = Color.White, size = 44.dp, desc = "关闭") { if (saving) toast(ctx, "正在后台保存，完成后会提示"); Nav.pop() }
             Text("编辑", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = Space.m).semantics { heading() })
             TextButton(onClick = { rot = 0; bright = 0f; contrast = 1f; aspect = 0; rotated?.let { crop = RectF(0f, 0f, 1f, 1f) } }) { Text("还原", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelLarge) }
             Box(Modifier.pressScale().heightIn(min = 40.dp).clip(RoundedCornerShape(Radius.m)).background(C.Accent).clickable(enabled = !saving && rotated != null, role = androidx.compose.ui.semantics.Role.Button) {
@@ -79,7 +81,7 @@ fun EditScreen(p: Photo) {
                 saving = true
                 Ops.launch {
                     suspendRunCatching { withContext(Dispatchers.IO) { save(p, render(r, crop, bright, contrast)) } }
-                        .onSuccess { toast(ctx, "已另存为 $it"); Nav.pop() }
+                        .onSuccess { toast(ctx, "已另存为 $it"); if (Nav.topKey() == myKey) Nav.pop() }
                         .onFailure { failToast(ctx, it, "保存失败") }
                     saving = false
                 }
