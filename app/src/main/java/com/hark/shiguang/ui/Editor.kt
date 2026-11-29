@@ -248,7 +248,7 @@ private suspend fun loadOriginal(p: Photo): Bitmap {
         var s = 1; while (max(o.outWidth, o.outHeight) / s > 4096) s *= 2
         var b = BitmapFactory.decodeFile(tmp.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: error("解码失败")
         suspendRunCatching {
-            val ori = android.media.ExifInterface(tmp.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+            val ori = androidx.exifinterface.media.ExifInterface(tmp.path).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)
             val deg = when (ori) { 6 -> 90; 3 -> 180; 8 -> 270; else -> 0 }
             if (deg != 0) b = rotate(b, deg)
         }

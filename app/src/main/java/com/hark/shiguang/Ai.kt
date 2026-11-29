@@ -472,7 +472,7 @@ object AiRunner {
         if (!p.isVideo) suspendRunCatching {
             val head = src.headBytes(p.cloudPath)
             if (head != null) {
-                val ex = android.media.ExifInterface(java.io.ByteArrayInputStream(head))
+                val ex = androidx.exifinterface.media.ExifInterface(java.io.ByteArrayInputStream(head))
                 val t = ex.thumbnailBytes
                 if (t != null) {
                     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }

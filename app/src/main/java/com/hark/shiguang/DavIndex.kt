@@ -3,7 +3,7 @@ package com.hark.shiguang
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import android.os.BatteryManager
 import androidx.compose.runtime.*
 import com.hark.shiguang.cloud.*

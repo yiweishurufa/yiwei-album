@@ -85,6 +85,9 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("io.coil-kt:coil-compose:2.6.0")
+    // 1.7.49（审计 P2-15）：系统的 android.media.ExifInterface 在 Android 9 及以下读不了 HEIC、部分 JPEG 方向 / GPS 读错；
+    // 换 androidx 版（Coil 本来就依赖这个版本）
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("io.coil-kt:coil-video:2.6.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.media3:media3-exoplayer:1.3.1")
