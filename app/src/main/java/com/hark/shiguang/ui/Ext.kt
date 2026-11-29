@@ -93,29 +93,31 @@ private fun FaceLib.find(key: String, group: String): FacePerson? =
  */
 object FacePersonActions {
     fun hide(fl: FaceLib, lib: DavLib, ctx: android.content.Context, p: FacePerson) {
-        fl.edits.hide(p, true); fl.cluster(lib); toast(ctx, "已隐藏，可在人物栏「已隐藏」里恢复")
+        fl.edits.hide(p, true); Faces.edited(fl, lib, "隐藏人物"); toast(ctx, "已隐藏，可在人物栏「已隐藏」里恢复")
     }
     fun unhide(fl: FaceLib, lib: DavLib, ctx: android.content.Context, p: FacePerson) {
-        fl.edits.hide(p, false); fl.cluster(lib); toast(ctx, "已取消隐藏")
+        fl.edits.hide(p, false); Faces.edited(fl, lib, "取消隐藏"); toast(ctx, "已取消隐藏")
     }
     /** 1.7.41 置顶：先给人物一个手动分组（重新识别后不丢），按分组 id 记在本机。 */
     fun togglePin(fl: FaceLib, lib: DavLib, ctx: android.content.Context, p: FacePerson) {
         val g = fl.edits.ensureGroup(p); fl.edits.save()
         val on = PersonPins.toggle(PersonPins.davScope(lib.accountId), g)
-        if (p.group != g) fl.cluster(lib)
+        if (p.group != g) Faces.edited(fl, lib, "置顶")
         toast(ctx, if (on) "已置顶" else "已取消置顶")
     }
     /** 1.7.41 设为封面：用这个人在 [photo] 里的那张脸。 */
     fun setCover(fl: FaceLib, lib: DavLib, ctx: android.content.Context, p: FacePerson, photo: Photo) {
-        if (fl.edits.setCover(p, photo.cloudPath)) { fl.cluster(lib); toast(ctx, "已设为封面") }
+        if (fl.edits.setCover(p, photo.cloudPath)) { Faces.edited(fl, lib, "设为封面"); toast(ctx, "已设为封面") }
         else toast(ctx, "这张照片里没有找到这个人的脸")
     }
     /** Merges [from] into [into] and returns the surviving person. Callers keep their own toast / regroup. */
     fun merge(fl: FaceLib, lib: DavLib, from: FacePerson, into: FacePerson): FacePerson {
-        if (into.name.isEmpty() && from.name.isNotEmpty()) fl.rename(into, from.name)
+        // 1.7.48：补名字（写 faces.json）和重新归类都放到后台（以前在主线程，会卡在后台识别持有的库锁上）
+        val name = from.name.takeIf { into.name.isEmpty() && it.isNotEmpty() }
         val t = fl.find(into.key, into.group) ?: into
-        fl.edits.merge(t, from); fl.cluster(lib)
-        return t
+        fl.edits.merge(t, from)
+        Faces.edited(fl, lib, "合并人物") { if (name != null) fl.renameBlocking(t, name) }
+        return if (name != null) t.copy(name = name) else t
     }
 }
 
@@ -135,7 +137,7 @@ private fun PersonScreen(s: ExtScreen.Person) {
     val hidden = p != null && fl.hiddenPersons.any { it.key == p.key }
     PersonPins.version
     val pinned = p != null && PersonPins.has(PersonPins.davScope(s.accountId), p.group)
-    fun regroup(done: String) { fl.cluster(lib); toast(ctx, done) }
+    fun regroup(done: String) { Faces.edited(fl, lib, "人物整理"); toast(ctx, done) }
     DisposableEffect(p?.key) {
         val cur = p
         SelExtra.actions = if (cur == null) emptyList() else listOf(
@@ -144,9 +146,9 @@ private fun PersonScreen(s: ExtScreen.Person) {
                 val paths = l.map { it.cloudPath }.toSet()
                 val ids = fl.edits.facesIn(cur, paths)
                 fl.edits.removePhotos(cur, paths)
-                Selection.clear(); fl.cluster(lib)
+                Selection.clear(); Faces.edited(fl, lib, "移出照片")
                 // 1.7.41：移出给「撤销」（以前只能去菜单里「撤销移出」）
-                toastUndo(ctx, "已从「${cur.name.ifEmpty { "该人物" }}」移出 ${l.size} 张") { fl.edits.unexclude(ids); fl.cluster(lib) }
+                toastUndo(ctx, "已从「${cur.name.ifEmpty { "该人物" }}」移出 ${l.size} 张") { fl.edits.unexclude(ids); Faces.edited(fl, lib, "撤销移出") }
             },
             SelExtraAction(KI.person(), "设为封面") { l ->
                 if (l.size != 1) toast(ctx, "请只选一张照片") else { FacePersonActions.setCover(fl, lib, ctx, cur, l[0]); Selection.clear() }
@@ -186,7 +188,7 @@ private fun PersonScreen(s: ExtScreen.Person) {
                     })
                     DropdownMenuItem({ Text("合并到其他人物…", color = C.Text) }, { menu = false; merging = true })
                     if (p.group.isNotEmpty() && fl.edits.cover.containsKey(p.group)) DropdownMenuItem({ Text("恢复默认封面", color = C.Text) }, {
-                        menu = false; fl.edits.cover.remove(p.group); fl.edits.save(); fl.cluster(lib)
+                        menu = false; fl.edits.cover.remove(p.group); fl.edits.save(); Faces.edited(fl, lib, "恢复默认封面")
                     })
                     else DropdownMenuItem({ Text("换封面…", color = C.Text) }, { menu = false; toast(ctx, "长按选一张照片，再点底部的「设为封面」") })
                     // 第 4 批：撤销移出——移出时记下了原分组（FaceEdits.excludedFrom），这里按组恢复。以前移出是永久的，没有撤销入口。
@@ -205,7 +207,7 @@ private fun PersonScreen(s: ExtScreen.Person) {
         }
         SelectionBar(Modifier.align(Alignment.BottomCenter))
     }
-    if (renaming && p != null) InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { renaming = false }) { v -> renaming = false; fl.rename(p, v) }
+    if (renaming && p != null) InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { renaming = false }) { v -> renaming = false; Faces.rename(fl, p, v) }
     if (merging && p != null) PersonPicker(fl, exclude = p.key, title = "把「${p.name.ifEmpty { "该人物" }}」合并到…", onDismiss = { merging = false }) { target ->
         merging = false
         val t = FacePersonActions.merge(fl, lib, from = p, into = target)

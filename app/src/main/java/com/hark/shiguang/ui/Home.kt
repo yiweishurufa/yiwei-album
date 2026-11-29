@@ -226,7 +226,7 @@ fun HomeScreen() {
     if (HomeState.showFaceCfg) FaceSettingsDialog { HomeState.showFaceCfg = false }
     HomeState.renameFace?.let { p ->
         InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { HomeState.renameFace = null }) { v ->
-            HomeState.renameFace = null; Dav.current?.let { Faces.lib(it.id).rename(p, v) }
+            HomeState.renameFace = null; Dav.current?.let { Faces.rename(Faces.lib(it.id), p, v) }
         }
     }
     HomeState.renamePerson?.let { p ->

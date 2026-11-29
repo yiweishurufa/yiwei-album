@@ -176,7 +176,7 @@ private fun DavAllPersons(accountId: String) {
         slow = waited >= PersonsLoad.SLOW_MS,
         emptyAction = "立即识别" to retry)
     menu?.let { p -> DavPersonMenu(fl, lib, p, onDismiss = { menu = null }) }
-    naming?.let { p -> InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { naming = null }) { v -> naming = null; fl.rename(p, v) } }
+    naming?.let { p -> InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { naming = null }) { v -> naming = null; Faces.rename(fl, p, v) } }
 }
 
 /** 1.7.42：[FACES] 诊断日志记录全部人物页显示状态的每次变化（开始 = 骨架、结果 = 网格 / 空、失败 / 超时带原因）。 */
@@ -306,7 +306,7 @@ internal fun DavPersonMenu(fl: FaceLib, lib: DavLib, p: FacePerson, onDismiss: (
             "隐藏（路人）" to { onDismiss(); FacePersonActions.hide(fl, lib, ctx, p) },
             "创建相册" to { onDismiss(); makeDavAlbum(ctx, lib, p.name.ifEmpty { "人物" }, p.photos) },
         ))
-        1 -> InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = onDismiss) { v -> onDismiss(); fl.rename(p, v) }
+        1 -> InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = onDismiss) { v -> onDismiss(); Faces.rename(fl, p, v) }
         else -> PersonPicker(fl, exclude = p.key, title = "把「${p.name.ifEmpty { "该人物" }}」合并到…", onDismiss = onDismiss) { t ->
             onDismiss()
             val s = FacePersonActions.merge(fl, lib, from = p, into = t)

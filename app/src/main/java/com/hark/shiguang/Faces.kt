@@ -147,10 +147,20 @@ class FaceLib(val accountId: String) {
         mainBroken = false
     }.onFailure { Diag.log("FACES", "save $accountId failed: ${it.javaClass.simpleName}: ${it.message}") }
 
-    @Synchronized fun rename(p: FacePerson, name: String) {
+    /**
+     * 记名字并写 faces.json。**只在后台线程调用**（界面走 [Faces.rename] / [Faces.edited]）。
+     * 1.7.48（用户 2026-11-30「人物添加姓名闪退」）：以前界面直接在主线程调它——它要先拿到这个库的锁，而后台人脸识别每 48 张就
+     * 持锁做一次 [save]（整份 faces.json 重新序列化）+ [cluster]（簇数平方的合并循环，人脸多时几秒到几十秒），
+     * 拿到锁后自己还要在主线程把整份 faces.json 重写一遍：主线程卡住超过 5 秒 → 系统判定无响应结束 App。
+     */
+    @Synchronized fun renameBlocking(p: FacePerson, name: String) {
+        val n = name.trim()
         p.faces.forEach { names.remove(it.id) }
-        if (name.isNotBlank()) names[p.key] = name.trim()
-        save(); persons = persons.map { if (it.key == p.key) it.copy(name = name.trim()) else it }
+        if (n.isNotEmpty()) names[p.key] = n
+        save()
+        // 等锁期间可能有一轮归类把旧名字写回了 persons：拿到锁、名字记好之后再套一次
+        persons = persons.map { if (it.key == p.key) it.copy(name = n) else it }
+        hiddenPersons = hiddenPersons.map { if (it.key == p.key) it.copy(name = n) else it }
     }
 
     fun clear() { faces.clear(); scanned.clear(); failed.clear(); names.clear(); persons = emptyList(); hiddenPersons = emptyList(); edits.clear(); dir.deleteRecursively() }
@@ -256,6 +266,37 @@ object Faces {
         outDim = i.getOutputTensor(0).shape().last()
         interp = i
         return i
+    }
+
+    /**
+     * 1.7.48：人物改名（界面入口都走这里，主线程调用）。界面上的名字立刻换掉；记名字、写 faces.json 在后台排队
+     * （要等后台识别 / 归类放开这个库的锁），完成后记一行 [FACES]。
+     */
+    fun rename(fl: FaceLib, p: FacePerson, name: String) {
+        val n = name.trim()
+        fl.persons = fl.persons.map { if (it.key == p.key) it.copy(name = n) else it }
+        val t0 = System.currentTimeMillis()
+        scope.launch {
+            try {
+                fl.renameBlocking(p, n)
+                Diag.log("FACES", "rename (dav ${fl.accountId}): saved in ${System.currentTimeMillis() - t0}ms (${n.length} chars)")
+            } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                Diag.log("FACES", "rename (dav ${fl.accountId}) failed: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * 1.7.48：人物整理（隐藏 / 置顶 / 封面 / 合并 / 移出 / 拆分）之后重新归类。以前界面在主线程直接调 [FaceLib.cluster]，
+     * 和改名一样会卡在库锁上、并在主线程算几秒聚类。现在 [block]（可选的后台步骤，例如合并时补名字）和归类都在后台做。
+     */
+    fun edited(fl: FaceLib, lib: DavLib, reason: String, block: (() -> Unit)? = null) {
+        scope.launch {
+            try { block?.invoke() } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                Diag.log("FACES", "edit ($reason) failed: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            clusterNow(fl, lib, reason, force = true)
+        }
     }
 
     fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear() }
