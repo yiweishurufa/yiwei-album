@@ -10,6 +10,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +26,9 @@ import com.hark.shiguang.FnPersonHide
 import com.hark.shiguang.NasAccounts
 import com.hark.shiguang.PersonOrder
 import com.hark.shiguang.PersonPins
+import com.hark.shiguang.PersonsLoad
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import com.hark.shiguang.data.FnClient
 import com.hark.shiguang.data.Person
 import com.hark.shiguang.data.Repo
@@ -39,41 +44,73 @@ import com.hark.shiguang.data.Repo
  * 取消不改状态；结果为空时进页面会再问（至少隔 1 分钟），下拉刷新 / 重试强制重拉。每次结果写一行 [FACES] 诊断日志。
  */
 internal object FnPersons {
-    @Volatile private var busy = false
+    /** 1.7.42：一次加载最多等这么久（[PersonsLoad.TIMEOUT_MS]），到点记「加载超时」并可重试——以前请求卡住时 busy 一直为真，骨架没有出口。 */
+    private const val LOAD_TIMEOUT_MS = PersonsLoad.TIMEOUT_MS
+    /** 上一次加载超过这么久还没结束就当它卡死了：强制请求（重试 / 下拉刷新）会取消它重新来。 */
+    private const val STALE_MS = LOAD_TIMEOUT_MS + 5_000L
+    private val ui = kotlinx.coroutines.MainScope()
+    private val io = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    @Volatile private var job: kotlinx.coroutines.Job? = null
+    @Volatile private var startedAt = 0L
+    /** 每次开始加载 +1；只有最新一次加载的结果会写进 HomeState（被 [reset] / 新一次加载取代的旧结果丢掉）。 */
+    @Volatile private var gen = 0
     @Volatile private var lastEmptyAt = 0L
+    /** 界面用：每次开始一次新的加载就变，骨架的超时计时跟着重新开始。 */
+    var attempt by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
 
-    /** 进入发现 / 合集页时调用；[force] = 下拉刷新、重试、改名后。 */
+    /** 进入发现 / 合集 / 全部人物 / 人物详情页时调用；[force] = 下拉刷新、重试、改名后。 */
     fun request(reason: String, force: Boolean = false) {
         val cur = HomeState.persons
         val now = System.currentTimeMillis()
         if (!force && HomeState.personsError == null && cur != null && (cur.isNotEmpty() || now - lastEmptyAt < 60_000L)) return
-        if (busy) return
-        busy = true
+        val running = job?.isActive == true
+        if (running && (!force || now - startedAt < STALE_MS)) return
+        if (running) { Diag.log("FACES", "fn persons ($reason): previous load stuck ${now - startedAt}ms → restart"); job?.cancel() }
+        val g = ++gen
+        startedAt = now
+        attempt++
         HomeState.personsLoading = true
-        Ops.launch { load(reason) }
+        if (force) HomeState.personsError = null
+        Diag.log("FACES", "fn persons ($reason) start (have ${cur?.size ?: "none"}, force=$force)")
+        job = ui.launch { load(reason, g) }
     }
 
-    private suspend fun load(reason: String) {
+    /** 1.7.42：[HomeState.clear]（切账号 / 换连接方式 / 退出）时调用：正在进行的加载作废，界面会按空状态重新请求。 */
+    fun reset() {
+        gen++
+        job?.cancel(); job = null
+        HomeState.personsLoading = false
+    }
+
+    private suspend fun load(reason: String, g: Int) {
         val acc = NasAccounts.currentId
         val t0 = System.currentTimeMillis()
+        var again = false
         try {
-            val r = Repo.personsParsed()
+            // 在独立的 IO 作用域里请求、这里只 await：OkHttp 的 execute() 不响应取消，直接 withTimeout 包住它要等它自己返回才会超时
+            val d = io.async { Repo.personsParsed() }
+            val r = try { kotlinx.coroutines.withTimeout(LOAD_TIMEOUT_MS) { d.await() } } finally { if (!d.isCompleted) d.cancel() }
             val ms = System.currentTimeMillis() - t0
-            if (acc != NasAccounts.currentId) { Diag.log("FACES", "fn persons ($reason): account switched during load → dropped"); return }
+            if (g != gen) { Diag.log("FACES", "fn persons ($reason): superseded after ${ms}ms → dropped"); return }
+            if (acc != NasAccounts.currentId) { Diag.log("FACES", "fn persons ($reason): account switched during load → reload"); again = true; return }
             HomeState.persons = r.list
             HomeState.personsError = null
             if (r.list.isEmpty()) lastEmptyAt = System.currentTimeMillis()
             Diag.log("FACES", logLine(reason, r.raw, r.zero, r.list.size, ms, r.keys))
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            if (g == gen) HomeState.personsError = PersonsLoad.TIMEOUT_TEXT
+            Diag.log("FACES", "fn persons ($reason) timed out after ${System.currentTimeMillis() - t0}ms")
         } catch (e: kotlinx.coroutines.CancellationException) {
             Diag.log("FACES", "fn persons ($reason) cancelled")
             throw e
         } catch (e: Throwable) {
-            HomeState.personsError = FriendlyError.message(e.message, "人物加载失败")
+            if (g == gen) HomeState.personsError = FriendlyError.message(e.message, "人物加载失败")
             Diag.log("FACES", "fn persons ($reason) failed after ${System.currentTimeMillis() - t0}ms: ${e.javaClass.simpleName}: ${Diag.mask(e.message.orEmpty())}")
         } finally {
-            busy = false
-            HomeState.personsLoading = false
+            if (g == gen) HomeState.personsLoading = false
         }
+        if (again && g == gen) { job = null; request("切换账号后", force = true) }
     }
 
     // ------------------------------------------------------------ 1.7.41 人物整理（合并 / 移出 / 封面 / 置顶都在本机）
@@ -149,6 +186,33 @@ internal object FnPersons {
     internal fun logLine(reason: String, raw: Int, zero: Int, shown: Int, ms: Long, keys: String): String =
         "fn persons ($reason): server $raw, dropped $zero with 0 photos → $shown persons in ${ms}ms" +
             if (shown == 0 && keys.isNotEmpty()) " (fields: $keys)" else if (raw == 0) " (server list empty)" else ""
+}
+
+/**
+ * 1.7.42：飞牛人物页面进入时调用（发现页 / 合集页 / 全部人物页 / 人物详情）。进页面请求一次；之后只要「还没拿到、没在加载、
+ * 也没有错误」（例如切账号把状态清空了、上一次加载被作废），就再请求一次——骨架不会因为没人去加载而一直挂着。
+ */
+@Composable
+internal fun EnsureFnPersons(reason: String) {
+    androidx.compose.runtime.LaunchedEffect(Unit) { FnPersons.request(reason) }
+    val idle = HomeState.persons == null && !HomeState.personsLoading && HomeState.personsError == null
+    androidx.compose.runtime.LaunchedEffect(idle) { if (idle) FnPersons.request("$reason·补拉") }
+}
+
+/**
+ * 1.7.42：骨架已经显示了多久（毫秒）。[active] 为假时归零；[key] 变化（重试、新一次加载）重新计时。
+ * 配合 [PersonsLoad.view]：到 [PersonsLoad.TIMEOUT_MS] 骨架换成「加载超时 · 重试」。
+ */
+@Composable
+internal fun skeletonWaited(active: Boolean, key: Any?): Long {
+    var waited by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(active, key) {
+        waited = 0L
+        if (!active) return@LaunchedEffect
+        val t0 = System.currentTimeMillis()
+        while (waited < PersonsLoad.TIMEOUT_MS) { kotlinx.coroutines.delay(1_000); waited = System.currentTimeMillis() - t0 }
+    }
+    return waited
 }
 
 /** 1.7.39：人物一栏里的一行说明（加载失败 / 没有人物），可带一个操作（重试 / 刷新）。 */

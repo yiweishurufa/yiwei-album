@@ -275,7 +275,7 @@ object HomeState {
         if (s == null) clear() else { timeline = s.timeline; albums = s.albums; persons = s.persons; places = s.places }
     }
     fun forget(accountId: String) { snaps.remove(accountId) }
-    fun clear() { timeline = TimelineSource(); albums = null; persons = null; personsError = null; places = null; ScrollMem.reset() }
+    fun clear() { FnPersons.reset(); timeline = TimelineSource(); albums = null; persons = null; personsError = null; places = null; ScrollMem.reset() }
     fun useSource(s: String) { source = s; Store.source = s }
 }
 
