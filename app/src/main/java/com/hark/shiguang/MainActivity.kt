@@ -97,7 +97,21 @@ object Nav {
     /** 栈顶条目的 key；栈空时为空串。 */
     fun topKey(): String = keys.lastOrNull() ?: ""
     private fun newKey(r: Route) = "${nextKey++}:${r::class.java.simpleName}"
-    fun push(r: Route) { keys.add(newKey(r)); stack.add(r); save() }
+    /**
+     * 1.7.49（审计 P1-10）：快速连点（手抖、卡顿时多点一下）以前会压两层同样的页面：两个播放器先后退场时横竖屏被转错、
+     * 被视频暂停的音乐跟着响、返回要按两次。栈顶已是同一个页面（同类型同参数）时，[PUSH_DEDUPE_MS] 内重复压栈直接忽略。
+     */
+    fun push(r: Route) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (isDoubleTap(stack.lastOrNull(), r, lastPushAt, now)) { Diag.log("NAV", "ignored double push ${r::class.java.simpleName}"); return }
+        lastPushAt = now
+        keys.add(newKey(r)); stack.add(r); save()
+    }
+    private var lastPushAt = 0L
+    const val PUSH_DEDUPE_MS = 600L
+    /** 栈顶已是同一个页面、且上次压栈不到 [PUSH_DEDUPE_MS]（单测）。先比时间，大图的照片列表只在窗口内才比较。 */
+    internal fun isDoubleTap(top: Route?, r: Route, lastAt: Long, now: Long): Boolean =
+        top != null && lastAt > 0 && now - lastAt in 0 until PUSH_DEDUPE_MS && top::class == r::class && top == r
     fun pop() {
         // 审查 5：离开页面时清掉多选（系统返回和左上角返回结果一致）
         com.hark.shiguang.ui.Selection.clear()
