@@ -59,7 +59,7 @@ internal fun CollectionsTab(dav: Boolean) {
     if (!dav) {
         LaunchedEffect(Unit) { if (HomeState.albums == null) runCatching { Repo.albums() }.onSuccess { HomeState.albums = it } }
         LaunchedEffect(Unit) { FnPersons.request("合集页") }   // 1.7.39：失败显示原因 + 重试，不再记成空列表
-        LaunchedEffect(Unit) { if (HomeState.places == null) runCatching { Repo.places() }.onSuccess { HomeState.places = it }.onFailure { HomeState.places = emptyList() } }
+        LaunchedEffect(Unit) { if (HomeState.places == null) loadPlacesWithRetry() }
         LaunchedEffect(Unit) { scene = runCatching { NasX.smartCategories("scene") }.getOrDefault(emptyList()) }
         LaunchedEffect(Unit) { info = runCatching { NasX.smartCategories("information") }.getOrDefault(emptyList()) }
         LaunchedEffect(Unit) { media = runCatching { NasX.mediaCategories() }.getOrDefault(emptyList()) }

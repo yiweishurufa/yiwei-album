@@ -74,7 +74,7 @@ internal fun DiscoverTab() {
             "创建相册" to { menuPlace = null; makeNasAlbum(ctx, pl.city.ifEmpty { pl.country }) { o, l -> Repo.placePhotos(pl, o, l) } },
         ))
     }
-    LaunchedEffect(Unit) { if (HomeState.places == null) runCatching { Repo.places() }.onSuccess { HomeState.places = it }.onFailure { HomeState.places = emptyList() } }
+    LaunchedEffect(Unit) { if (HomeState.places == null) loadPlacesWithRetry() }
     // 1.7.39：人物统一走 FnPersons（失败显示原因 + 重试，不再记成空列表、整栏消失）
     LaunchedEffect(Unit) { FnPersons.request("发现页") }
     // 1.0.9: optional AI labelling of NAS photos runs alongside, same ScanPolicy rules (waits instead of quitting)
@@ -512,3 +512,11 @@ fun FaceSettingsDialog(onDismiss: () -> Unit) {
 
 
 // 用户 2026-10-23：回忆短片（生成短片）整个功能删除；那年今天没有内容时不显示，也不再放空状态说明。
+
+
+/** 1.7.40：地点加载失败先等 3 秒再试一次（以前一次失败就当「没有地点」，本次运行不再重试）。 */
+suspend fun loadPlacesWithRetry() {
+    var r = runCatching { Repo.places() }
+    if (r.isFailure && r.exceptionOrNull() !is kotlinx.coroutines.CancellationException) { kotlinx.coroutines.delay(3000); r = runCatching { Repo.places() } }
+    r.onSuccess { HomeState.places = it }.onFailure { if (it !is kotlinx.coroutines.CancellationException) HomeState.places = emptyList() }
+}
