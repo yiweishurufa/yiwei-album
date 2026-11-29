@@ -767,6 +767,10 @@ private fun OfflineNote(tl: TimelineSource, onRetry: () -> Unit) {
 
 @Composable
 fun LockOverlay(onUnlock: () -> Unit) {
+    // 1.7.49（审计 P2-11）：遮罩下按返回键，以前后面的页面照样一层层出栈。遮罩在最上层组合，这个 BackHandler 优先。
+    // 返回键在锁定时等于「离开 App」（退到后台），不动页面栈。
+    val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    androidx.activity.compose.BackHandler(enabled = true) { act?.moveTaskToBack(true) }
     Box(Modifier.fillMaxSize().appBackground().clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(LI.lock(), null, tint = C.Accent, modifier = Modifier.size(48.dp))

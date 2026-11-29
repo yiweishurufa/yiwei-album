@@ -51,4 +51,10 @@ class AppLockRulesTest {
         assertFalse("不应再直接上锁", Regex("""lockOn && [^\n]*AppLock\.locked = true""").containsMatchIn(main))
         assertTrue("设置里打开前检查", File(root, "ui/Settings.kt").readText().contains("AppLockRules.whyNot(ctx)"))
     }
+
+    @Test fun backKeyBlockedWhileLocked() {
+        val h = File(root, "ui/Home.kt").readText()
+        val o = h.substring(h.indexOf("fun LockOverlay("), h.indexOf("fun LockOverlay(") + 400)
+        assertTrue("锁着时返回键不能把页面出栈", o.contains("BackHandler(enabled = true) { act?.moveTaskToBack(true) }"))
+    }
 }
