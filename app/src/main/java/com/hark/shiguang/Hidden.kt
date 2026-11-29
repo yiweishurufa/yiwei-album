@@ -51,7 +51,8 @@ object Hidden {
         }
         version++
         // persons are rebuilt without hidden photos
-        ps.filter { it.isCloud }.map { it.source }.distinct().forEach { acc -> runCatching { Faces.lib(acc).cluster(Dav.lib(acc)) } }
+        // 1.7.49（审计 P0-5）：以前在主线程同步跑整库人脸聚类（还要等后台识别放开人脸库的锁），人多时 ANR。现在丢到后台。
+        ps.filter { it.isCloud }.map { it.source }.distinct().forEach { acc -> Faces.reclusterLater(acc, if (on) "隐藏照片" else "取消隐藏照片") }
     }
 
     /** Hidden photos of the source the home screen shows. */

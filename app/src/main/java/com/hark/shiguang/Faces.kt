@@ -299,6 +299,16 @@ object Faces {
         }
     }
 
+    /**
+     * 1.7.49（审计 P0-5）：只知道账号 id 时的后台重新归类（隐藏 / 取消隐藏照片）。取人脸库（可能要读 faces.json）也在后台。
+     */
+    fun reclusterLater(accountId: String, reason: String) {
+        scope.launch {
+            try { clusterNow(lib(accountId), Dav.lib(accountId), reason, force = true) }
+            catch (e: CancellationException) { throw e } catch (e: Throwable) { Diag.log("FACES", "recluster ($reason) failed: ${e.javaClass.simpleName}: ${e.message}") }
+        }
+    }
+
     fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear() }
     /** B28: stop only one account's face job. */
     fun stop(accountId: String) { jobs.remove(accountId)?.cancel() }
