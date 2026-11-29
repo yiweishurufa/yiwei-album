@@ -75,7 +75,8 @@ class FacesPersonsTest {
         val loader = src("ui${File.separator}FnPersons.kt")
         val c = loader.indexOf("catch (e: kotlinx.coroutines.CancellationException)"); val t = loader.indexOf("catch (e: Throwable)")
         assertTrue("FnPersons 应先单独处理取消", c in 0 until t)
-        assertTrue(loader.contains("Ops.launch"))   // App 级协程，切 Tab 不取消
+        // App 级协程，切 Tab 不取消（1.7.48 前这里靠改名用的 Ops.launch 碰巧通过；加载本身一直走 FnPersons 自己的 MainScope）
+        assertTrue(loader.contains("MainScope()") && loader.contains("ui.launch { load("))
     }
 
     @Test fun fnPeopleRowAlwaysShown() {
