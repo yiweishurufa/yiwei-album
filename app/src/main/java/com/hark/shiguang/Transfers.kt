@@ -71,27 +71,28 @@ object Transfers {
                 if (!r.isSuccessful) throw Exception("下载失败（HTTP ${r.code}）")
                 val body = r.body ?: throw Exception("空响应")
                 val total = body.contentLength()
-                val (out, finish) = openGalleryOutput(c, fileName, video, r.header("Content-Type"))
-                out.use { o ->
-                    val buf = ByteArray(64 * 1024); var done = 0L
-                    body.byteStream().use { ins ->
-                        while (true) {
-                            val n = ins.read(buf); if (n < 0) break
-                            o.write(buf, 0, n); done += n
-                            if (total > 0) progress(done.toFloat() / total)
+                val g = openGalleryOutput(c, fileName, video, r.header("Content-Type"))
+                g.writeOrDiscard {
+                    g.out.use { o ->
+                        val buf = ByteArray(64 * 1024); var done = 0L
+                        body.byteStream().use { ins ->
+                            while (true) {
+                                val n = ins.read(buf); if (n < 0) break
+                                o.write(buf, 0, n); done += n
+                                if (total > 0) progress(done.toFloat() / total)
+                            }
                         }
                     }
                 }
-                finish()
             }
         }
 
     /** 1.0.1: copies a local file (extracted live video, 回忆短片) into Pictures|Movies/一维相册. */
     fun saveFile(c: Context, f: File, name: String, video: Boolean): TransferTask =
         enqueue(name, false, "手机相册") { progress ->
-            val (out, finish) = openGalleryOutput(c, name, video, null)
-            out.use { o -> f.inputStream().use { it.copyTo(o) } }
-            progress(1f); finish()
+            val g = openGalleryOutput(c, name, video, null)
+            g.writeOrDiscard { g.out.use { o -> f.inputStream().use { it.copyTo(o) } } }
+            progress(1f)
         }
 
     /** 「a.jpg」已存在时依次试「a (1).jpg」「a (2).jpg」…（单测）。 */
@@ -110,7 +111,21 @@ object Transfers {
         return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: if (video) "video/mp4" else "image/jpeg"
     }
 
-    private fun openGalleryOutput(c: Context, name: String, video: Boolean, ct: String?): Pair<OutputStream, () -> Unit> {
+    /**
+     * 写到手机相册的一个文件：[finish] 写完后调用（Android 10+ 去掉 IS_PENDING / 旧版扫描）；[discard] 失败时调用。
+     * 1.7.49（审计 P2-23）：以前下载失败 / 中途取消时 IS_PENDING=1 的半截条目留在 MediaStore，重试又插一条
+     * （系统按「name (1)」改名）；旧版留下半截文件。现在失败就删掉。
+     */
+    internal class GalleryOut(val out: OutputStream, val finish: () -> Unit, val discard: () -> Unit) {
+        suspend fun writeOrDiscard(block: suspend () -> Unit) {
+            try { block(); finish() } catch (t: Throwable) {
+                runCatching { out.close() }; runCatching { discard() }   // 同步
+                throw t
+            }
+        }
+    }
+
+    private fun openGalleryOutput(c: Context, name: String, video: Boolean, ct: String?): GalleryOut {
         val mime = mimeOf(name, video, ct)
         val isVideo = video || mime.startsWith("video")
         if (Build.VERSION.SDK_INT >= 29) {
@@ -122,17 +137,18 @@ object Transfers {
             }
             val coll: Uri = if (isVideo) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             val uri = c.contentResolver.insert(coll, cv) ?: throw Exception("无法写入相册")
-            val os = c.contentResolver.openOutputStream(uri) ?: throw Exception("无法写入相册")
-            return os to {
+            val os = try { c.contentResolver.openOutputStream(uri) ?: throw Exception("无法写入相册") }
+                catch (t: Throwable) { runCatching { c.contentResolver.delete(uri, null, null) }; throw t }
+            return GalleryOut(os, {
                 val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 c.contentResolver.update(uri, done, null, null)
-            }
+            }, { c.contentResolver.delete(uri, null, null); Diag.log("XFER", "discarded unfinished gallery item $name") })
         } else {
             @Suppress("DEPRECATION")
             val dir = File(Environment.getExternalStoragePublicDirectory(if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES), "一维相册").apply { mkdirs() }
             // 1.7.49（审计 P1-8）：两张都叫 IMG_0001.JPG（不同文件夹 / 不同相机）时，以前后下的覆盖先下的。同名时加 (1)、(2)…
             val f = File(dir, uniqueName(name) { File(dir, it).exists() })
-            return FileOutputStream(f) to { android.media.MediaScannerConnection.scanFile(c, arrayOf(f.absolutePath), arrayOf(mime), null) }
+            return GalleryOut(FileOutputStream(f), { android.media.MediaScannerConnection.scanFile(c, arrayOf(f.absolutePath), arrayOf(mime), null) }, { f.delete() })
         }
     }
 }
