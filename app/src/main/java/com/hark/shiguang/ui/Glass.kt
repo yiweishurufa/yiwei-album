@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import com.hark.shiguang.suspendRunCatching
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
@@ -292,7 +293,7 @@ object Ambient {
     suspend fun colorOf(ctx: android.content.Context, url: String): Color? = withContext(Dispatchers.IO) {
         cache.get(url)?.let { return@withContext Color(it) }
         val req = coil.request.ImageRequest.Builder(ctx).data(url).size(32).allowHardware(false).build()
-        val bmp = (runCatching { coil.Coil.imageLoader(ctx).execute(req).drawable }.getOrNull() as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        val bmp = (suspendRunCatching { coil.Coil.imageLoader(ctx).execute(req).drawable }.getOrNull() as? android.graphics.drawable.BitmapDrawable)?.bitmap
             ?: return@withContext null
         val c = AmbientMath.pick(IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }) ?: return@withContext null
         cache.put(url, c)

@@ -151,9 +151,9 @@ class DavFs(private val accountId: String) : MovieFs {
         val s = src ?: error("WebDAV 账户不存在")
         return s.list(path).map { FsEntry(it.name, it.path, it.isDir, it.size, mtime = it.modified) }
     }
-    override suspend fun readText(path: String): String? = withContext(Dispatchers.IO) { runCatching { src?.readText(path) }.getOrNull() }
+    override suspend fun readText(path: String): String? = withContext(Dispatchers.IO) { suspendRunCatching { src?.readText(path) }.getOrNull() }
     override suspend fun bytes(path: String): ByteArray? = withContext(Dispatchers.IO) { src?.allBytes(path, 32L * 1024 * 1024) }
-    override fun playUrl(f: MediaFile): String? = runCatching { src?.fileUrl(f.path) }.getOrNull()
+    override fun playUrl(f: MediaFile): String? = runCatching { src?.fileUrl(f.path) }.getOrNull()   // 同步
     override fun headers(url: String): Map<String, String> = src?.headers(url) ?: emptyMap()
 }
 
@@ -169,9 +169,9 @@ class FnFs : MovieFs {
     override suspend fun list(path: String): List<FsEntry> {
         if (path.isEmpty() || path == "/") {
             // root: NAS folders (文件管理) first, then the 相册 library folders as before
-            val fm = runCatching { com.hark.shiguang.data.FnFiles.ls("").filter { it.isDir }.map { FsEntry(it.name, "fm:" + it.path, true, 0) } }
+            val fm = suspendRunCatching { com.hark.shiguang.data.FnFiles.ls("").filter { it.isDir }.map { FsEntry(it.name, "fm:" + it.path, true, 0) } }
                 .onFailure { com.hark.shiguang.Diag.log("FNFILE", "root ls failed: ${it.message}") }.getOrDefault(emptyList())
-            val lib = runCatching { NasX.libraryFolders().map { FsEntry("相册 · " + it.path.trimEnd('/').substringAfterLast('/').ifEmpty { it.path }, it.path, true, 0) } }.getOrDefault(emptyList())
+            val lib = suspendRunCatching { NasX.libraryFolders().map { FsEntry("相册 · " + it.path.trimEnd('/').substringAfterLast('/').ifEmpty { it.path }, it.path, true, 0) } }.getOrDefault(emptyList())
             if (fm.isEmpty() && lib.isEmpty()) error("读不到飞牛文件夹：" + com.hark.shiguang.data.FnFiles.lastError.ifEmpty { "请检查登录" })
             return fm + lib
         }
@@ -180,7 +180,7 @@ class FnFs : MovieFs {
             val l = com.hark.shiguang.data.FnFiles.ls(p)
             // if this folder is also part of 相册, borrow its stream ids (known to work) for the videos
             val ids = HashMap<String, Pair<Int, Int>>()
-            if (l.any { !it.isDir && NameParser.ext(it.name) in NameParser.VIDEO }) runCatching {
+            if (l.any { !it.isDir && NameParser.ext(it.name) in NameParser.VIDEO }) suspendRunCatching {
                 var off = 0
                 while (off < 3000) {
                     val (ps, total) = NasX.folderPhotos("/" + p.trimStart('/'), off, 200)

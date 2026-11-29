@@ -155,7 +155,7 @@ fun RecycleScreen() {
         if (reset) { photos.clear(); more = true }
         if (!more) return
         loading = true; err = null
-        runCatching { NasX.recycleList(photos.size, 120) }.onSuccess { photos.addAll(it); more = it.size >= 120 }.onFailure { err = it.message }
+        suspendRunCatching { NasX.recycleList(photos.size, 120) }.onSuccess { photos.addAll(it); more = it.size >= 120 }.onFailure { err = it.message }
         loading = false
     }
     LaunchedEffect(Unit) { load(true) }
@@ -182,7 +182,7 @@ fun RecycleScreen() {
                 GradientButton("恢复 ${sel.size} 项", Modifier.weight(1f)) {
                     val ids = sel.toList()
                     scope.launch {
-                        runCatching { NasX.recycleRestore(ids) }.onSuccess { toast(ctx, "已恢复 ${ids.size} 项"); photos.removeAll { it.id in ids }; sel = emptySet(); HomeState.dirty = true }
+                        suspendRunCatching { NasX.recycleRestore(ids) }.onSuccess { toast(ctx, "已恢复 ${ids.size} 项"); photos.removeAll { it.id in ids }; sel = emptySet(); HomeState.dirty = true }
                             .onFailure { failToast(ctx, it, "恢复失败") }
                     }
                 }
@@ -193,12 +193,12 @@ fun RecycleScreen() {
     when (confirm) {
         "clear" -> ConfirmDialog("清空回收站？", "所有照片会被永久删除，无法恢复。", "清空", onDismiss = { confirm = null }) {
             confirm = null
-            scope.launch { runCatching { NasX.recycleClear() }.onSuccess { photos.clear(); more = false }.onFailure { failToast(ctx, it, "失败") } }
+            scope.launch { suspendRunCatching { NasX.recycleClear() }.onSuccess { photos.clear(); more = false }.onFailure { failToast(ctx, it, "失败") } }
         }
         "forever" -> ConfirmDialog("彻底删除 ${sel.size} 项？", "删除后无法恢复。", "彻底删除", onDismiss = { confirm = null }) {
             confirm = null
             val ids = sel.toList()
-            scope.launch { runCatching { NasX.recycleDeleteForever(ids) }.onSuccess { photos.removeAll { it.id in ids }; sel = emptySet() }.onFailure { failToast(ctx, it, "失败") } }
+            scope.launch { suspendRunCatching { NasX.recycleDeleteForever(ids) }.onSuccess { photos.removeAll { it.id in ids }; sel = emptySet() }.onFailure { failToast(ctx, it, "失败") } }
         }
     }
 }
@@ -216,7 +216,7 @@ fun SmartScreen() {
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(tab, retry) {
         err = null
-        runCatching {
+        suspendRunCatching {
             when (tab) {
                 0 -> if (scene == null) scene = NasX.smartCategories("scene")
                 1 -> if (info == null) info = NasX.smartCategories("information")
@@ -293,7 +293,7 @@ fun DuplicatesScreen() {
     suspend fun load(reset: Boolean) {
         if (reset) groups.clear()
         loading = true; err = null
-        runCatching { NasX.repeatGroups(groups.size, 30) }.onSuccess { groups.addAll(it.groups); total = it.count }.onFailure { err = it.message }
+        suspendRunCatching { NasX.repeatGroups(groups.size, 30) }.onSuccess { groups.addAll(it.groups); total = it.count }.onFailure { err = it.message }
         loading = false
     }
     LaunchedEffect(Unit) { if (cached == null) load(true) }
@@ -327,10 +327,10 @@ fun DuplicatesScreen() {
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
-                                scope.launch { runCatching { NasX.repeatMerge(g.id) }.onSuccess { groups.remove(g); total--; HomeState.dirty = true; toast(ctx, "其余照片已移到回收站") }.onFailure { failToast(ctx, it, "失败") } }
+                                scope.launch { suspendRunCatching { NasX.repeatMerge(g.id) }.onSuccess { groups.remove(g); total--; HomeState.dirty = true; toast(ctx, "其余照片已移到回收站") }.onFailure { failToast(ctx, it, "失败") } }
                             }) { Text("保留推荐，清理其余", color = C.Accent) }
                             TextButton(onClick = {
-                                scope.launch { runCatching { NasX.repeatExcludeGroup(g.id) }.onSuccess { groups.remove(g); total-- }.onFailure { failToast(ctx, it, "失败") } }
+                                scope.launch { suspendRunCatching { NasX.repeatExcludeGroup(g.id) }.onSuccess { groups.remove(g); total-- }.onFailure { failToast(ctx, it, "失败") } }
                             }) { Text("都保留", color = C.Sub) }
                         }
                     }
@@ -340,7 +340,7 @@ fun DuplicatesScreen() {
     }
     if (confirmAll) ConfirmDialog("清理全部 $total 组？", "每组保留推荐的一张，其余移到回收站。", "清理", onDismiss = { confirmAll = false }) {
         confirmAll = false
-        scope.launch { runCatching { NasX.repeatMerge(null) }.onSuccess { groups.clear(); total = 0; HomeState.dirty = true }.onFailure { failToast(ctx, it, "失败") } }
+        scope.launch { suspendRunCatching { NasX.repeatMerge(null) }.onSuccess { groups.clear(); total = 0; HomeState.dirty = true }.onFailure { failToast(ctx, it, "失败") } }
     }
 }
 
@@ -357,12 +357,12 @@ fun FoldersScreen(r: Route.Folders) {
     suspend fun more() {
         if (r.path.isEmpty() || loading || (total > 0 && photos.size >= total)) return
         loading = true
-        runCatching { NasX.folderPhotos(r.path, photos.size, 100) }.onSuccess { (l, t) -> photos.addAll(l); total = t }.onFailure { err = it.message }
+        suspendRunCatching { NasX.folderPhotos(r.path, photos.size, 100) }.onSuccess { (l, t) -> photos.addAll(l); total = t }.onFailure { err = it.message }
         loading = false
     }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(r.path, retry) {
-        runCatching {
+        suspendRunCatching {
             folders = if (r.path.isEmpty()) NasX.libraryFolders().map { it.path to it.path.trimEnd('/').substringAfterLast('/').ifEmpty { it.path } }
             else NasX.subFolders(r.path).map { it.path to it.name }
         }.onFailure { err = it.message; folders = emptyList() }
@@ -431,8 +431,8 @@ fun UploadScreen(r: Route.Upload) {
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var album by remember { mutableStateOf<Album?>(null) }
     LaunchedEffect(r) {
-        items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { r.uris.mapNotNull { runCatching { LocalMediaReader.describe(ctx, it) }.getOrNull() } }
-        runCatching { Repo.albums() }.onSuccess { albums = it }
+        items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { r.uris.mapNotNull { suspendRunCatching { LocalMediaReader.describe(ctx, it) }.getOrNull() } }
+        suspendRunCatching { Repo.albums() }.onSuccess { albums = it }
     }
     val cloudAccounts = remember { CloudAccounts.all }
     Page("上传", items?.let { "${it.size} 个文件 · ${fmtBytes(it.sumOf { m -> m.size.coerceAtLeast(0) })}" } ?: "") {
@@ -527,7 +527,7 @@ fun BackupScreen() {
                     if (running) return@NavRow
                     running = true
                     scope.launch {
-                        runCatching { BackupRunner.run(ctx.applicationContext, true) }.onSuccess { r -> toast(ctx, when {
+                        suspendRunCatching { BackupRunner.run(ctx.applicationContext, true) }.onSuccess { r -> toast(ctx, when {
                             r.enqueued == 0 && r.failures.isEmpty() -> "没有新照片"
                             r.failures.isNotEmpty() -> "已加入 ${r.enqueued} 项，${r.failures.size} 项入队失败"
                             else -> "已加入 ${r.enqueued} 项到传输队列"
@@ -586,7 +586,7 @@ fun DavAccountsScreen() {
             // 全面审查 B5：默认同时删本机索引、海报和封面（Dav.forget 的 clearDisk 以前没人传）
             Movies.forget("dav:${a.id}"); Music.forget("dav:${a.id}")
             CloudAccounts.remove(a.id); Dav.forget(a.id); removing = null; accounts = Dav.accounts
-            if (clear) Ops.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { java.io.File(App.ctx.filesDir, "dav/${a.id}").deleteRecursively() } } }
+            if (clear) Ops.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { suspendRunCatching { java.io.File(App.ctx.filesDir, "dav/${a.id}").deleteRecursively() } } }
         }
     }
 }
@@ -609,7 +609,7 @@ fun DavDialog(old: CloudAccount?, onDismiss: () -> Unit, onSaved: (CloudAccount)
         busy = true; err = null
         scope.launch {
             val base = draft()
-            runCatching { CloudSources.create(base).connect() }
+            suspendRunCatching { CloudSources.create(base).connect() }
                 .onSuccess { CloudAccounts.save(it); if (old != null) Dav.forget(it.id); onSaved(it) }
                 .onFailure { err = it.message ?: "连接失败"; busy = false }
         }
@@ -678,7 +678,7 @@ fun CloudBrowseScreen(r: Route.CloudBrowse) {
     var err by remember { mutableStateOf<String?>(null) }
     suspend fun load() {
         err = null
-        runCatching {
+        suspendRunCatching {
             val src = CloudPhotos.source(r.accountId) ?: error("账户不存在")
             val l = src.list(r.path)
             dirs = l.filter { it.isDir }.sortedBy { it.name.lowercase() }
@@ -724,7 +724,7 @@ fun CloudTimelineScreen(r: Route.CloudTimeline) {
     LaunchedEffect(r, retry) {
         val ch = kotlinx.coroutines.channels.Channel<List<CloudEntry>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
         val conv = launch { for (b in ch) photos.addAll(CloudPhotos.toPhotos(r.accountId, b)) }
-        runCatching {
+        suspendRunCatching {
             val src = CloudPhotos.source(r.accountId) ?: error("账户不存在")
             src.scanMedia("/", 5000) { batch -> ch.trySend(batch) }
         }.onFailure { err = it.message ?: "扫描失败" }

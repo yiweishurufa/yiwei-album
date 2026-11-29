@@ -98,10 +98,10 @@ class MemoryWidget : AppWidgetProvider() {
                 val d = dir(app)
                 val arr = JSONArray()
                 picks.forEachIndexed { i, (p, t, s) ->
-                    val r = runCatching { app.imageLoader.execute(ImageRequest.Builder(app).data(p.thumbM).size(720).allowHardware(false).build()) }.getOrNull()
+                    val r = suspendRunCatching { app.imageLoader.execute(ImageRequest.Builder(app).data(p.thumbM).size(720).allowHardware(false).build()) }.getOrNull()
                     val b = ((r as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@forEachIndexed
                     val f = File(d, "w$i.jpg")
-                    runCatching { f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } }.onSuccess {
+                    suspendRunCatching { f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } }.onSuccess {
                         arr.put(JSONObject().put("f", f.name).put("title", t).put("sub", s))
                     }
                 }

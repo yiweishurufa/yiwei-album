@@ -186,7 +186,7 @@ class DavLib(val accountId: String) {
             fl.save()
         }
         withContext(Dispatchers.Default) { Faces.lib(accountId).cluster(this@DavLib) }   // 用户 2026-10-24 要求排查：聚类不占主线程
-        if (albums.orEmpty().any { a -> a.items.any { it in set } }) runCatching { editAlbums { l -> l.replaceAll { a -> a.copy(items = a.items - set, cover = if (a.cover in set) "" else a.cover) } } }
+        if (albums.orEmpty().any { a -> a.items.any { it in set } }) suspendRunCatching { editAlbums { l -> l.replaceAll { a -> a.copy(items = a.items - set, cover = if (a.cover in set) "" else a.cover) } } }
     }
 
     /** A file this app just uploaded (e.g. an edited copy): into the index without a full re-scan. */
@@ -228,7 +228,7 @@ class DavLib(val accountId: String) {
         if (user) withContext(Dispatchers.IO) { RetryBooks.resetDav(accountId) }
         scanning = true; error = null
         scanListed = 0; scanKnown = 1; scanFound = 0
-        runCatching { ScanService.ensure(App.ctx) }
+        suspendRunCatching { ScanService.ensure(App.ctx) }
         val all = ArrayList<CloudEntry>()
         var lastShow = 0L
         val folderFile = File(dir, "folders.json")
@@ -257,12 +257,12 @@ class DavLib(val accountId: String) {
             }
             if (snap != null) uiScope.launch { val ps = withContext(Dispatchers.Default) { CloudPhotos.toPhotos(accountId, snap) }; if (scanning) setPhotos(ps) }
         }
-        runCatching {
+        suspendRunCatching {
             cache = withContext(Dispatchers.IO) {
                 val merged = DavFolderCache()
                 var allComplete = true
                 for (root in roots) {
-                    runCatching {
+                    suspendRunCatching {
                         val res = s.scanIncremental(root, MAX_ITEMS, previous, old, doFull, prog, resume, onBatch)
                         merged.dirs.putAll(res.cache.dirs)
                         if (!res.complete) allComplete = false
@@ -300,14 +300,14 @@ class DavLib(val accountId: String) {
         // 「第一次」从头全量扫一遍、又被截断，永远扫不完。现在把截断的结果先存下（总比空着好），下次走增量。
         val firstTruncated = !complete && error == null && previous.isEmpty() && all.isNotEmpty()
         if (firstTruncated) {
-            val ok = withContext(Dispatchers.IO) { writeIndex(all).also { w -> if (w) cache?.let { c -> runCatching { folderFile.writeText(c.json()) } } } }
+            val ok = withContext(Dispatchers.IO) { writeIndex(all).also { w -> if (w) cache?.let { c -> suspendRunCatching { folderFile.writeText(c.json()) } } } }
             Diag.log("DAV", "scan truncated on first pass: partial index of ${all.size} media ${if (ok) "saved" else "NOT saved"} so the next start does not rescan from zero")
             if (ok) setPhotos(CloudPhotos.toPhotos(accountId, all))
         }
         if (complete && error == null) {
             val written = withContext(Dispatchers.IO) {
                 val ok = writeIndex(all)
-                if (ok) cache?.let { c -> runCatching { folderFile.writeText(c.json()) } }
+                if (ok) cache?.let { c -> suspendRunCatching { folderFile.writeText(c.json()) } }
                 ok
             }
             if (written) {
@@ -333,7 +333,7 @@ class DavLib(val accountId: String) {
         if (error == null) ScanFollowUp.afterScan(App.ctx, this)
     }
 
-    suspend fun refreshFolders() { runCatching { (src ?: error("WebDAV 账户不可用")).list("/").filter { it.isDir && !it.name.startsWith(".") } }.onSuccess { folders = it }.onFailure { if (it is CancellationException) throw it; if (folders == null) folders = emptyList() } }
+    suspend fun refreshFolders() { suspendRunCatching { (src ?: error("WebDAV 账户不可用")).list("/").filter { it.isDir && !it.name.startsWith(".") } }.onSuccess { folders = it }.onFailure { if (it is CancellationException) throw it; if (folders == null) folders = emptyList() } }
 
     // ---------------------------------------------------------------- WebDAV 照片文件夹选择（空 = 全部文件夹）
     /** 用户选中的 WebDAV 照片文件夹（规范化后的绝对路径）；空列表表示全部文件夹。 */
@@ -375,12 +375,12 @@ class DavLib(val accountId: String) {
 
     // ---------------------------------------------------------------- virtual albums (manifest in WebDAV root)
     suspend fun refreshAlbums() {
-        runCatching { readAlbums() }.onSuccess { albums = it }.onFailure { if (it is CancellationException) throw it; if (albums == null) albums = emptyList(); error = it.message }
+        suspendRunCatching { readAlbums() }.onSuccess { albums = it }.onFailure { if (it is CancellationException) throw it; if (albums == null) albums = emptyList(); error = it.message }
     }
 
     private suspend fun readAlbums(): List<VAlbum> {
         val t = src?.readText(MANIFEST) ?: return emptyList()
-        val a = runCatching { JSONObject(t).optJSONArray("albums") }.getOrNull() ?: return emptyList()
+        val a = suspendRunCatching { JSONObject(t).optJSONArray("albums") }.getOrNull() ?: return emptyList()
         return (0 until a.length()).map { i -> a.getJSONObject(i).let { o ->
             VAlbum(o.optString("id"), o.optString("name"), o.optString("cover"),
                 o.optJSONArray("items")?.let { x -> (0 until x.length()).map { x.optString(it) } } ?: emptyList(), o.optLong("created"))

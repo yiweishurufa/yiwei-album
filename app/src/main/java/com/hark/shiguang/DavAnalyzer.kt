@@ -73,7 +73,7 @@ object Analyzer {
                     for (chunk in todo.chunked(24)) {
                         if (!isActive || !ok()) break
                         // B16: one photo's failure must not abort the whole chunk — collect and continue.
-                        val res = chunk.map { p -> async { gate.acquire(); try { runCatching { analyze(c, s, p, lib) }.onFailure { Diag.log("DAV", "analyze ${p.cloudPath}: ${it.message}") }.getOrDefault(false) } finally { gate.release() } } }.awaitAll()
+                        val res = chunk.map { p -> async { gate.acquire(); try { suspendRunCatching { analyze(c, s, p, lib) }.onFailure { Diag.log("DAV", "analyze ${p.cloudPath}: ${it.message}") }.getOrDefault(false) } finally { gate.release() } } }.awaitAll()
                         // 1.7.21：读不到 / 解析失败的记一次失败，按 1h / 6h / 24h 退避，第 4 次后等手动刷新
                         chunk.zip(res).forEach { (p, done) -> if (done) { added++; book.ok(p.cloudPath) } else { failed++; book.fail(p.cloudPath) } }
                         book.save()
@@ -109,10 +109,10 @@ object Analyzer {
         for (chunk in todo.chunked(30)) {
             if (!isActive || !ok()) { stopped = true; break }
             chunk.map { p -> async { gate.acquire(); try {
-                runCatching {
-                    val m = lib.meta[p.cloudPath] ?: return@runCatching
-                    val head = s.headBytes(p.cloudPath) ?: run { book.fail("cam:" + p.cloudPath); return@runCatching } // network error: retry later (1.7.21: with backoff)
-                    runCatching { m.cam = camOf(ExifInterface(ByteArrayInputStream(head))) }
+                suspendRunCatching {
+                    val m = lib.meta[p.cloudPath] ?: return@suspendRunCatching
+                    val head = s.headBytes(p.cloudPath) ?: run { book.fail("cam:" + p.cloudPath); return@suspendRunCatching } // network error: retry later (1.7.21: with backoff)
+                    suspendRunCatching { m.cam = camOf(ExifInterface(ByteArrayInputStream(head))) }
                     m.camChecked = true; book.ok("cam:" + p.cloudPath)
                 }.onFailure { Diag.log("DAV", "camBackfill ${p.cloudPath}: ${it.message}") }
             } finally { gate.release() } } }.awaitAll()
@@ -138,9 +138,9 @@ object Analyzer {
             chunk.map { p -> async { gate.acquire(); try {
                 // B15: per-file runCatching; a network miss leaves mvChecked=false (untried, retried later),
                 // only a successfully parsed head marks the photo tried.
-                runCatching {
-                    val m = lib.meta[p.cloudPath] ?: return@runCatching
-                    val head = s.headBytes(p.cloudPath) ?: run { book.fail("mv:" + p.cloudPath); return@runCatching }
+                suspendRunCatching {
+                    val m = lib.meta[p.cloudPath] ?: return@suspendRunCatching
+                    val head = s.headBytes(p.cloudPath) ?: run { book.fail("mv:" + p.cloudPath); return@suspendRunCatching }
                     m.mv = LivePairing.motionOffset(head); m.mvChecked = true; book.ok("mv:" + p.cloudPath)
                 }.onFailure { Diag.log("DAV", "motionBackfill ${p.cloudPath}: ${it.message}") }
             } finally { gate.release() } } }.awaitAll()
@@ -166,7 +166,7 @@ object Analyzer {
             // 2026-10-22: stop while a video plays (the rest is picked up on the next analysis run, nothing is marked failed)
             if (!isActive || !ok() || videoPlaying) { if (videoPlaying) Diag.log("DAV", "video durations paused: video playing"); break }
             chunk.map { p -> async(Dispatchers.IO) {
-                runCatching {
+                suspendRunCatching {
                     val d = p.video?.let { durationOf(it) } ?: 0
                     val m = lib.meta[p.cloudPath] ?: Meta().also { lib.meta[p.cloudPath] = it }
                     m.dur = if (d > 0) d else -1

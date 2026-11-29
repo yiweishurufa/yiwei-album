@@ -32,10 +32,10 @@ fun DavRecycleScreen(r: Route.DavRecycle) {
     var confirm by remember { mutableStateOf<DavRecycle.Entry?>(null) }
     var clearAll by remember { mutableStateOf(false) }
     fun refresh() { list = DavRecycle.list(r.accountId).sortedByDescending { it.deletedAt } }
-    LaunchedEffect(Unit) { if (src != null) { busy = true; runCatching { DavRecycle.purgeExpired(r.accountId, src) }; busy = false; refresh() } }
+    LaunchedEffect(Unit) { if (src != null) { busy = true; suspendRunCatching { DavRecycle.purgeExpired(r.accountId, src) }; busy = false; refresh() } }
     fun act(f: suspend () -> Unit, ok: String) {
         if (src == null) { toast(ctx, "网盘账户不可用"); return }
-        scope.launch { busy = true; runCatching { f() }.onSuccess { toast(ctx, ok); HomeState.dirty = true }.onFailure { failToast(ctx, it, "失败") }; busy = false; refresh() }
+        scope.launch { busy = true; suspendRunCatching { f() }.onSuccess { toast(ctx, ok); HomeState.dirty = true }.onFailure { failToast(ctx, it, "失败") }; busy = false; refresh() }
     }
     // 1.6.6 阶段 3：副标题只放数量，30 天规则收进 ⓘ；列表是一张卡片里的分隔行（不再一行一张卡）；剩余天数等宽数字，≤ 3 天用错误色
     Page("最近删除", if (list.isNotEmpty()) "${list.size} 项" else "", actions = {

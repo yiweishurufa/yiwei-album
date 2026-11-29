@@ -57,9 +57,9 @@ object DavRecycle {
     /** Moves [e] into the recycle folder (or marks it pending when the server cannot move it). */
     suspend fun trash(acc: String, src: WebDavSource, e: CloudEntry) {
         val now = System.currentTimeMillis()
-        runCatching { src.mkdir("/", DIR.removePrefix("/")) }   // 405 = already there
+        suspendRunCatching { src.mkdir("/", DIR.removePrefix("/")) }   // 405 = already there
         val target = CloudPath.join(DIR, trashName(e.name, now))
-        val moved = runCatching { src.move(e.path, target) }
+        val moved = suspendRunCatching { src.move(e.path, target) }
             .onFailure { Diag.log("DAV", "recycle move failed (${it.message}), deleting later instead") }.isSuccess
         synchronized(this) { save(acc, list(acc).filter { it.orig != e.path || !it.pending } + Entry(e.path, if (moved) target else "", now, e.name, e.size, e.isVideo)) }
         purgeExpired(acc, src)
@@ -69,20 +69,20 @@ object DavRecycle {
     suspend fun restore(acc: String, src: WebDavSource, en: Entry) {
         if (!en.pending) src.move(en.trash, en.orig)
         synchronized(this) { save(acc, list(acc) - en) }
-        runCatching { Dav.lib(acc).addLocal(CloudEntry(en.name, en.orig, false, en.size, System.currentTimeMillis(), null, !en.video, en.video)) }
+        suspendRunCatching { Dav.lib(acc).addLocal(CloudEntry(en.name, en.orig, false, en.size, System.currentTimeMillis(), null, !en.video, en.video)) }
     }
 
     /** Deletes [en] for good. */
     suspend fun purge(acc: String, src: WebDavSource, en: Entry) {
         src.delete(CloudEntry(en.name, if (en.pending) en.orig else en.trash, false, en.size, 0, null, !en.video, en.video))
         synchronized(this) { save(acc, list(acc) - en) }
-        if (en.pending) runCatching { Dav.lib(acc).removeLocal(listOf(en.orig)) }
+        if (en.pending) suspendRunCatching { Dav.lib(acc).removeLocal(listOf(en.orig)) }
     }
 
     /** Entries older than 30 days are deleted for good (failures stay and are retried next time). */
     suspend fun purgeExpired(acc: String, src: WebDavSource) {
         val now = System.currentTimeMillis()
-        expired(list(acc), now).forEach { en -> runCatching { purge(acc, src, en) }.onFailure { Diag.log("DAV", "recycle purge failed: ${it.message}") } }
+        expired(list(acc), now).forEach { en -> suspendRunCatching { purge(acc, src, en) }.onFailure { Diag.log("DAV", "recycle purge failed: ${it.message}") } }
     }
 
     fun expired(l: List<Entry>, now: Long): List<Entry> = l.filter { now - it.deletedAt >= KEEP_MS }

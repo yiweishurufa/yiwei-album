@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import com.hark.shiguang.suspendRunCatching
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
@@ -252,7 +253,7 @@ fun ViewerScreen(photosIn: List<Photo>, start: Int, slideshowStart: Boolean = fa
                                 FavAction(on) {
                                     val target = !p.collected
                                     p.collected = target; favTick++
-                                    scope.launch { runCatching { Repo.setCollect(p.id, target) }.onFailure { p.collected = !target; favTick++ } }
+                                    scope.launch { suspendRunCatching { Repo.setCollect(p.id, target) }.onFailure { p.collected = !target; favTick++ } }
                                 }
                             }
                             BarAction(KI.share(), "分享", Color.White) { Ops.share(ctx, listOf(p)) }
@@ -276,7 +277,7 @@ fun ViewerScreen(photosIn: List<Photo>, start: Int, slideshowStart: Boolean = fa
             onDismiss = { confirmDelete = false }) {
             confirmDelete = false
             scope.launch {
-                runCatching { Ops.delete(listOf(p)) }.onSuccess {
+                suspendRunCatching { Ops.delete(listOf(p)) }.onSuccess {
                     val i = pager.currentPage; photos.removeAt(i)
                     if (photos.isEmpty()) Nav.pop()
                     HomeState.dirty = true
@@ -353,11 +354,11 @@ fun AddToAlbumFlow(p: Photo, onDone: () -> Unit) {
         val lib = com.hark.shiguang.Dav.lib(p.source)
         DavAlbumPicker(lib, onDismiss = onDone) { a ->
             onDone()
-            Ops.launch { runCatching { lib.addTo(a.id, listOf(p.cloudPath)) }.onSuccess { toast(ctx, "已加入「${a.name}」") }.onFailure { failToast(ctx, it, "失败") } }
+            Ops.launch { suspendRunCatching { lib.addTo(a.id, listOf(p.cloudPath)) }.onSuccess { toast(ctx, "已加入「${a.name}」") }.onFailure { failToast(ctx, it, "失败") } }
         }
     } else AlbumPicker(onDismiss = onDone) { a ->
         onDone()
-        Ops.launch { runCatching { Ops.addToAlbum(a, listOf(p)) }.onSuccess { toast(ctx, "已加入「${a.name}」") }.onFailure { failToast(ctx, it, "失败") } }
+        Ops.launch { suspendRunCatching { Ops.addToAlbum(a, listOf(p)) }.onSuccess { toast(ctx, "已加入「${a.name}」") }.onFailure { failToast(ctx, it, "失败") } }
     }
 }
 

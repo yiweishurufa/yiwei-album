@@ -230,7 +230,7 @@ object AiClient {
         http.newCall(req).execute().use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw AiHttpException(r.code, "AI 接口错误（HTTP ${r.code}）：" + errorText(r.code, text, ep), if (r.code == 429 || r.code == 503) retryAfter(r) else 0)
-            val j = runCatching { JSONObject(text) }.getOrElse { throw Exception("AI 接口返回的不是 JSON：" + text.take(80)) }
+            val j = suspendRunCatching { JSONObject(text) }.getOrElse { throw Exception("AI 接口返回的不是 JSON：" + text.take(80)) }
             // OpenRouter can answer 200 with an error object (provider failed after routing)
             j.optJSONObject("error")?.let { e ->
                 val c = e.optInt("code", 502)
@@ -288,7 +288,7 @@ object AiClient {
     /** OpenRouter: today's free-model quota of this key, e.g. 「今日免费额度剩 47/50 次」. Empty when unknown. */
     suspend fun freeQuota(): String = withContext(Dispatchers.IO) {
         if (!isOpenRouter || AiConfig.key.isBlank()) return@withContext ""
-        runCatching {
+        suspendRunCatching {
             val base = AiConfig.baseUrl.trim().trimEnd('/')
             http.newCall(authed(Request.Builder().url("$base/key")).build()).execute().use { r ->
                 if (!r.isSuccessful) return@use ""
@@ -303,7 +303,7 @@ object AiClient {
 
     suspend fun test(): String {
         val t = chat("只回复两个字：你好", maxTokens = 10).trim().ifEmpty { "（空回复）" }
-        if (isOpenRouter && visionOf.isEmpty()) runCatching { freeModels() }
+        if (isOpenRouter && visionOf.isEmpty()) suspendRunCatching { freeModels() }
         val warn = if (modelSeesImages() == false) " · ⚠ 这个模型不能看图，照片分类会失败，只能用于智能搜索" else ""
         val q = freeQuota().let { if (it.isNotEmpty()) " · $it" else "" }
         return t.take(30) + q + warn
@@ -469,7 +469,7 @@ object AiRunner {
     private suspend fun davImage(lib: DavLib, p: Photo): ByteArray? {
         val src = lib.src ?: run { readErr = "WebDAV 未连接"; return null }
         var small: ByteArray? = null
-        if (!p.isVideo) runCatching {
+        if (!p.isVideo) suspendRunCatching {
             val head = src.headBytes(p.cloudPath)
             if (head != null) {
                 val ex = android.media.ExifInterface(java.io.ByteArrayInputStream(head))
@@ -487,7 +487,7 @@ object AiRunner {
             src.allBytes(p.cloudPath, 25_000_000L)?.let { return it }
             readErr = src.lastError
         } else readErr = "文件超过 25 MB"
-        runCatching {
+        suspendRunCatching {
             val f = DavThumb.file(p.thumbS.removeSuffix(DavThumb.MARK))
             if (f.length() > 0) return f.readBytes()
         }
@@ -527,8 +527,8 @@ object AiRunner {
                     if (!running) ScanService.ensure(c)
                     running = true
                     if (note.isNotEmpty() && backoff == 0) note = ""
-                    val bytes = runCatching { fetch(p) }.getOrNull()
-                    val small = bytes?.let { runCatching { AiClient.to512(it) }.getOrNull() }
+                    val bytes = suspendRunCatching { fetch(p) }.getOrNull()
+                    val small = bytes?.let { suspendRunCatching { AiClient.to512(it) }.getOrNull() }
                     if (small == null) {
                         // unreadable this pass; stays in the todo list for the next pass
                         i++
@@ -545,10 +545,10 @@ object AiRunner {
                     // 1.0.1 #4: the pool tries the configured model, then the other free models (cooling down the ones that fail)
                     // 1.0.1 #8: no model / all cooled / over budget → ML Kit on the phone, so classification never stops
                     val llm = AiConfig.configured && AiPool.usable()
-                    var r = if (llm) runCatching { AiPool.classify(small) } else Result.failure(AiPool.AllCooledException(AiPool.nextReady(), null))
+                    var r = if (llm) suspendRunCatching { AiPool.classify(small) } else Result.failure(AiPool.AllCooledException(AiPool.nextReady(), null))
                     if (r.exceptionOrNull() is AiPool.AllCooledException && LocalAi.enabled) {
                         if (isLocal(p)) { i++; continue }   // already labelled on the phone; wait for a model to refine it
-                        r = runCatching { LocalAi.classify(small, p.fileName) }
+                        r = suspendRunCatching { LocalAi.classify(small, p.fileName) }
                         val le = r.exceptionOrNull()
                         if (le != null) {
                             if (le is CancellationException) throw le
@@ -621,7 +621,7 @@ object AiRunner {
             }
         } finally {
             running = false
-            runCatching { flush() }
+            runCatching { flush() }   // finally 里：同步收尾，取消时也要执行完
         }
     }
 
@@ -661,7 +661,7 @@ object AiRunner {
                 },
                 skip = { p, why -> skipAt[p.id] = System.currentTimeMillis(); skipped[p.id.toString()] = why },
                 store = { p, l -> synchronized(meta) { meta.put(p.id.toString(), JSONObject().put("c", l.cat).put("t", JSONArray(l.tags)).put("p", l.caption).apply { if (l.local) put("l", 1) }) } },
-                flush = { synchronized(meta) { runCatching { file.writeText(meta.toString()) } } })
+                flush = { synchronized(meta) { runCatching { file.writeText(meta.toString()) } } })   // 同步
         }
     }
 

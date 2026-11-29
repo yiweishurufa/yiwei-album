@@ -167,7 +167,7 @@ fun SettingsScreen() {
         "导出诊断日志（遇到问题时发给开发者）" to {
             helpOpen = false
             scope.launch {
-                val f = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Diag.writeExport() } }.getOrNull()
+                val f = suspendRunCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Diag.writeExport() } }.getOrNull()
                 if (f == null) toast(ctx, "导出失败") else Diag.share(ctx, f)
             }
         },

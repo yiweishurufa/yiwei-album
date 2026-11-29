@@ -37,15 +37,15 @@ fun CastDialog(media: CastMedia?, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var scanKey by remember { mutableIntStateOf(0) }
     val dev = CastState.device
-    LaunchedEffect(scanKey, dev) { if (dev == null) { devices = null; devices = runCatching { Dlna.discover(ctx) }.getOrDefault(emptyList()) } }
+    LaunchedEffect(scanKey, dev) { if (dev == null) { devices = null; devices = suspendRunCatching { Dlna.discover(ctx) }.getOrDefault(emptyList()) } }
     // remote: poll the TV position
     LaunchedEffect(dev) {
         while (dev != null) {
-            runCatching { withContext(Dispatchers.IO) { Dlna.position(dev) } }.onSuccess { (p, d) -> CastState.pos = p; if (d > 0) CastState.dur = d }
+            suspendRunCatching { withContext(Dispatchers.IO) { Dlna.position(dev) } }.onSuccess { (p, d) -> CastState.pos = p; if (d > 0) CastState.dur = d }
             delay(1500)
         }
     }
-    fun act(f: (DlnaDevice) -> Unit) { val d = CastState.device ?: return; scope.launch { runCatching { withContext(Dispatchers.IO) { f(d) } }.onFailure { CastState.error = it.message } } }
+    fun act(f: (DlnaDevice) -> Unit) { val d = CastState.device ?: return; scope.launch { suspendRunCatching { withContext(Dispatchers.IO) { f(d) } }.onFailure { CastState.error = it.message } } }
 
     AppAlertDialog(onDismissRequest = onDismiss, containerColor = C.Surface,
         title = { Text(if (dev == null) "投屏到电视" else "正在投屏", color = C.Text) },
@@ -62,12 +62,12 @@ fun CastDialog(media: CastMedia?, onDismiss: () -> Unit) {
                                 val m = media ?: return@clickable
                                 busy = true; CastState.error = null
                                 scope.launch {
-                                    runCatching {
+                                    suspendRunCatching {
                                         withContext(Dispatchers.IO) {
                                             val (url, h) = m.resolve() ?: throw Exception("拿不到播放地址")
                                             val lan = CastProxy.serve(url, h, m.name)
                                             Dlna.play(d, lan, m.title, Dlna.mimeOf(m.name))
-                                            if (m.startMs > 10_000) { delay(2500); runCatching { Dlna.seek(d, m.startMs) } }
+                                            if (m.startMs > 10_000) { delay(2500); suspendRunCatching { Dlna.seek(d, m.startMs) } }
                                         }
                                     }.onSuccess { CastState.device = d; CastState.title = m.title; CastState.playing = true; CastState.dur = 0; CastState.pos = m.startMs }
                                         .onFailure { CastState.error = it.message ?: "投屏失败" }

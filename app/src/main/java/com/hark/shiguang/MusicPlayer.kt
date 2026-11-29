@@ -238,7 +238,7 @@ class MusicPlayer(private val ctx: Context) : SimpleBasePlayer(Looper.getMainLoo
         invalidateState()
         val mi = queue[index]; val my = ++gen
         scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { resolve(mi) }.getOrNull() }
+            val r = withContext(Dispatchers.IO) { suspendRunCatching { resolve(mi) }.getOrNull() }
             if (my != gen) return@launch
             if (r == null) { fail("读不到这首歌的播放地址"); return@launch }
             val (url, h, ext) = r
@@ -309,7 +309,7 @@ class MusicPlayer(private val ctx: Context) : SimpleBasePlayer(Looper.getMainLoo
                 scope.launch {
                     val r = withContext(Dispatchers.IO) {
                         // an expired signed CDN url / download token: look the url up again
-                        PlayHttp.resolved.clear(); runCatching { resolve(mi) }.getOrNull()
+                        PlayHttp.resolved.clear(); suspendRunCatching { resolve(mi) }.getOrNull()
                     }
                     if (my != gen) return@launch
                     if (r == null) { fail("读不到这首歌的播放地址"); return@launch }
@@ -371,7 +371,7 @@ class MusicPlayer(private val ctx: Context) : SimpleBasePlayer(Looper.getMainLoo
         val ni = nextIndex(); if (ni < 0) return
         val mi = queue[ni]; val my = ++preloadGen; val g = gen
         scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { resolve(mi) }.getOrNull() }
+            val r = withContext(Dispatchers.IO) { suspendRunCatching { resolve(mi) }.getOrNull() }
             if (my != preloadGen || g != gen || engine != 1 || exo.mediaItemCount != 1 || r == null) return@launch
             if (r.third in Music.UNSUPPORTED) return@launch   // 放不了的格式照旧在切到它时提示并跳过
             hdr[r.first] = r.second

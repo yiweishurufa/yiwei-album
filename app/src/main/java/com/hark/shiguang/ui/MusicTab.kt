@@ -354,7 +354,7 @@ private fun TrackRow(t: Track, sourceKey: String, showNo: Boolean = false, index
             DropdownMenuItem(text = { Text(if (t.ext in Music.UNSUPPORTED) "用其他播放器打开（内置不支持）" else "用其他播放器打开", color = C.Text) }, onClick = {
                 menu = false
                 Ops.launch {
-                    val r = withContext(Dispatchers.IO) { runCatching {
+                    val r = withContext(Dispatchers.IO) { suspendRunCatching {
                         val fs = Music.lib(sourceKey).fs
                         val raw = fs.playUrl(MediaFile(t.path, t.name, t.size)) ?: error("读不到播放地址")
                         raw to fs.headers(raw)
@@ -367,7 +367,7 @@ private fun TrackRow(t: Track, sourceKey: String, showNo: Boolean = false, index
                 menu = false
                 toast(ctx, "正在重新匹配…")
                 Ops.launch {
-                    runCatching { lib.rematch(t) }
+                    suspendRunCatching { lib.rematch(t) }
                         .onSuccess { n -> toast(ctx, when {
                             !MusicPrefs.online -> "「音乐联网补全」已关闭，只重读了文件标签（设置 → 影音设置里可打开）"
                             n.artPath != null -> "已重新匹配"
@@ -584,7 +584,7 @@ internal fun MusicManualSearch(t: Track, sourceKey: String, onDismiss: () -> Uni
         if (q.isBlank() || busy) return
         busy = true; err = null
         scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { MusicOnline.manualSearch(q.trim(), t) } }
+            val r = withContext(Dispatchers.IO) { suspendRunCatching { MusicOnline.manualSearch(q.trim(), t) } }
             busy = false
             r.onSuccess { results = it }.onFailure { err = "网络不通，稍后再试"; results = null }
         }
@@ -612,7 +612,7 @@ internal fun MusicManualSearch(t: Track, sourceKey: String, onDismiss: () -> Uni
                                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.s)).clickable(onClickLabel = "用这个结果") {
                                     applying = true
                                     scope.launch {
-                                        runCatching { lib.applyPick(t, c) }
+                                        suspendRunCatching { lib.applyPick(t, c) }
                                             .onSuccess { toast(ctx, "已换成所选的封面和歌词"); onDismiss() }
                                             .onFailure { applying = false; failToast(ctx, it, "下载失败") }
                                     }

@@ -1,5 +1,6 @@
 package com.hark.shiguang.data
 
+import com.hark.shiguang.suspendRunCatching
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -103,7 +104,7 @@ object LanScan {
         try {
             val cm = ctx.getSystemService(ConnectivityManager::class.java)
             val nets = lanNetworks(cm)
-            val vpn = runCatching { cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }.getOrDefault(false)
+            val vpn = suspendRunCatching { cm?.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }.getOrDefault(false)
             val subs = subnets(cm, nets)
             val net = nets.firstOrNull()
             val bind = canBind(net)

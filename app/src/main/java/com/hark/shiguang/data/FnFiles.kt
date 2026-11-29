@@ -1,5 +1,6 @@
 package com.hark.shiguang.data
 
+import com.hark.shiguang.suspendRunCatching
 import android.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +88,7 @@ object FnFiles {
                 webSocket.send(JSONObject().put("req", "util.crypto.getRSAPub").put("reqid", pubId).toString())
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val j = runCatching { JSONObject(text) }.getOrNull() ?: return
+                val j = runCatching { JSONObject(text) }.getOrNull() ?: return   // 同步
                 val id = j.optString("reqid")
                 if (id == pubId) { si = j.optString("si"); gate.complete(Unit); return }
                 pending.remove(id)?.complete(j)
@@ -183,7 +184,7 @@ object FnFiles {
 
     suspend fun readText(path: String, max: Int = 512 * 1024): String? = withContext(Dispatchers.IO) {
         val u = downloadUrl(path) ?: return@withContext null
-        runCatching {
+        suspendRunCatching {
             FnClient.http.newCall(Request.Builder().url(u).apply { headers().forEach { (k, v) -> header(k, v) } }.build()).execute().use { r ->
                 if (!r.isSuccessful) null else r.body?.bytes()?.let { b -> String(b, 0, minOf(b.size, max)) }
             }
@@ -192,7 +193,7 @@ object FnFiles {
 
     suspend fun bytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
         val u = downloadUrl(path) ?: return@withContext null
-        runCatching {
+        suspendRunCatching {
             FnClient.http.newCall(Request.Builder().url(u).apply { headers().forEach { (k, v) -> header(k, v) } }.build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
         }.getOrNull()
     }

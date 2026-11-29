@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import com.hark.shiguang.suspendRunCatching
 import androidx.compose.foundation.selection.selectable
 import android.graphics.*
 import androidx.compose.foundation.Canvas
@@ -56,7 +57,7 @@ fun EditScreen(p: Photo) {
     val ctx = LocalContext.current
     var src by remember { mutableStateOf<Bitmap?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(p.key) { runCatching { withContext(Dispatchers.IO) { loadOriginal(p) } }.onSuccess { src = it }.onFailure { err = it.message ?: "读取原图失败" } }
+    LaunchedEffect(p.key) { suspendRunCatching { withContext(Dispatchers.IO) { loadOriginal(p) } }.onSuccess { src = it }.onFailure { err = it.message ?: "读取原图失败" } }
     var rot by remember { mutableIntStateOf(0) }
     var bright by remember { mutableFloatStateOf(0f) }    // -1..1
     var contrast by remember { mutableFloatStateOf(1f) }  // 0.5..1.6
@@ -77,7 +78,7 @@ fun EditScreen(p: Photo) {
                 val r = rotated ?: return@clickable
                 saving = true
                 Ops.launch {
-                    runCatching { withContext(Dispatchers.IO) { save(p, render(r, crop, bright, contrast)) } }
+                    suspendRunCatching { withContext(Dispatchers.IO) { save(p, render(r, crop, bright, contrast)) } }
                         .onSuccess { toast(ctx, "已另存为 $it"); Nav.pop() }
                         .onFailure { failToast(ctx, it, "保存失败") }
                     saving = false
@@ -244,14 +245,14 @@ private suspend fun loadOriginal(p: Photo): Bitmap {
         if (o.outWidth <= 0) error("这个格式暂不支持编辑")
         var s = 1; while (max(o.outWidth, o.outHeight) / s > 4096) s *= 2
         var b = BitmapFactory.decodeFile(tmp.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: error("解码失败")
-        runCatching {
+        suspendRunCatching {
             val ori = android.media.ExifInterface(tmp.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
             val deg = when (ori) { 6 -> 90; 3 -> 180; 8 -> 270; else -> 0 }
             if (deg != 0) b = rotate(b, deg)
         }
         return b
     } finally {
-        runCatching { tmp.delete() }
+        runCatching { tmp.delete() }   // finally 里：同步收尾，取消时也要执行完
     }
 }
 
@@ -268,7 +269,7 @@ private suspend fun save(p: Photo, out: Bitmap): String {
         while (lib.photos.any { it.cloudPath == "${dir.trimEnd('/')}/$name" }) name = "${stem}_edit$i.jpg".also { i++ }
         s.upload(dir, name, bytes.size.toLong()) { java.io.ByteArrayInputStream(bytes) }
         com.hark.shiguang.Diag.log("EDIT", "dav save-as stored=$dir/$name")
-        runCatching { lib.addLocal(CloudEntry(name, "${dir.trimEnd('/')}/$name", false, bytes.size.toLong(), System.currentTimeMillis(), null, true, false)) }
+        suspendRunCatching { lib.addLocal(CloudEntry(name, "${dir.trimEnd('/')}/$name", false, bytes.size.toLong(), System.currentTimeMillis(), null, true, false)) }
         return name
     }
     // 1.0.10 飞牛 save-as — the INTENT is never to overwrite the original (S11: not a guarantee, see the file KDoc):

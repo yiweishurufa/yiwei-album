@@ -232,7 +232,7 @@ class MainActivity : ComponentActivity() {
         // 系统会把当初那条「分享 / 深链」intent 原样再发一次，以前会再弹一次上传页（可能重复上传、URI 授权已失效），
         // 或者把恢复好的页面重置回首页。这两种情况都不再处理旧 intent。
         if (!isStaleLaunchIntent(savedInstanceState != null, intent?.flags ?: 0)) handleShare(intent)
-        lifecycleScope.launch { runCatching { com.hark.shiguang.data.Endpoint.autoSelect() } }
+        lifecycleScope.launch { suspendRunCatching { com.hark.shiguang.data.Endpoint.autoSelect() } }
         BackupScheduler.schedule(this)
         BgRun.maybeAskNotifications(this) // 1.0.1: Android 13+ notification permission for the scan / AI progress notification
         // 1.7.18：冷启动首帧时间进诊断日志（StartTrace）。onDraw 里不能移除自己，post 出去再移除

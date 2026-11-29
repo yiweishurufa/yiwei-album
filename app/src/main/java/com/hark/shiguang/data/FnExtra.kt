@@ -1,5 +1,6 @@
 package com.hark.shiguang.data
 
+import com.hark.shiguang.suspendRunCatching
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -219,11 +220,11 @@ object NasX {
 
     /** Default upload folder: GET /api/v2/photo/upload/path -> data.upload.path (falls back to v1). */
     suspend fun uploadPath(): String {
-        val v2 = runCatching { FnClient.get("/api/v2/photo/upload/path") }.getOrNull()
+        val v2 = suspendRunCatching { FnClient.get("/api/v2/photo/upload/path") }.getOrNull()
         val p2 = v2?.dataObj()?.optJSONObject("upload")?.str("path").orEmpty()
         if (p2.isNotEmpty()) return p2
         // v1 shape not traced (web only does transformResponse e => e.data) // UNVERIFIED
-        val v1 = runCatching { FnClient.get("/api/v1/photo/upload/path") }.getOrNull() ?: return ""
+        val v1 = suspendRunCatching { FnClient.get("/api/v1/photo/upload/path") }.getOrNull() ?: return ""
         val d = v1.opt("data")
         return when (d) {
             is String -> d
@@ -308,7 +309,7 @@ object NasX {
         uploadHttp.newCall(rb.build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw ApiException(r.code, if (r.code == 403 && signSecretB64.isEmpty()) "上传失败（403）：请在账号里退出后重新登录一次，以获取上传签名" else "上传失败（HTTP ${r.code}）")
-            val j = runCatching { JSONObject(text) }.getOrNull()
+            val j = suspendRunCatching { JSONObject(text) }.getOrNull()
             if (j != null && j.has("code") && j.optInt("code") != 0) throw ApiException(j.optInt("code"), j.str("msg").ifEmpty { "上传失败" })
         }
         onProgress(size, size)
@@ -622,7 +623,7 @@ object NasX {
         }
         FnClient.http.newCall(rb.build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
-            val j = runCatching { JSONObject(text) }.getOrNull()
+            val j = suspendRunCatching { JSONObject(text) }.getOrNull()
             val api = j?.optInt("code", 0) ?: 0
             if (r.code !in 200..299 || j == null) throw ApiException(r.code, "请求失败（HTTP ${r.code}）")
             if (api != 0) throw ApiException(api, j.str("msg").ifEmpty { "服务返回错误 $api" })

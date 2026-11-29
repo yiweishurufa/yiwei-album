@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import com.hark.shiguang.suspendRunCatching
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -121,7 +122,7 @@ private suspend fun PointerInputScope.axisDrag(
             if (axis == 1) { total += d.x; onH(d.x) } else { total += d.y; onV(d.y) }
         }
         if (axis != 0) {
-            val v = runCatching { tracker.calculateVelocity() }.getOrNull()
+            val v = runCatching { tracker.calculateVelocity() }.getOrNull()   // 同步
             if (axis == 1) onHEnd(total, v?.x ?: 0f) else onVEnd(total, v?.y ?: 0f)
         }
     }

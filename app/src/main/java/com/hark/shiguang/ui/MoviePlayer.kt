@@ -155,7 +155,7 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
         subGate.withPermit {
             val f = File(subDir, MessageDigest.getInstance("MD5").digest("${r.sourceKey}|$sp".toByteArray()).joinToString("") { "%02x".format(it) }.take(20) + "." + NameParser.ext(sp))
             // 优化 4：GBK / Big5 / UTF-16 字幕存成 UTF-8（media3 只按 UTF-8 读）；旧版本缓存的原始字节在这里顺手转换
-            if (f.exists() && f.length() > 0) f.also { SubText.fixFile(it) } else runCatching { fs.bytes(sp) }.getOrNull()?.let { b -> f.writeBytes(SubText.toUtf8(b)); f }
+            if (f.exists() && f.length() > 0) f.also { SubText.fixFile(it) } else suspendRunCatching { fs.bytes(sp) }.getOrNull()?.let { b -> f.writeBytes(SubText.toUtf8(b)); f }
         }
     }
     val subMap = remember(queue) { androidx.compose.runtime.mutableStateMapOf<String, List<File>>() }
@@ -165,7 +165,7 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
         val t0 = System.currentTimeMillis()
         val q0 = queue[start]
         withContext(Dispatchers.IO) {
-            runCatching { fs.playUrl(q0.file) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { urls[q0.path] = it }
+            suspendRunCatching { fs.playUrl(q0.file) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { urls[q0.path] = it }
             kotlinx.coroutines.withTimeoutOrNull(8_000) { fetchSubs(q0) }?.let { subMap[q0.path] = it }
         }
         Diag.logNow("PLAYER", "startup ready in ${System.currentTimeMillis() - t0} ms (queue=${queue.size}, url=${urls.containsKey(q0.path)}, subs=${subMap[q0.path]?.size ?: -1})")
@@ -434,7 +434,7 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
         if (tv.busy || (wasHls && tv.tier == t)) return
         tv.busy = true
         scope.launch {
-            val res = runCatching {
+            val res = suspendRunCatching {
                 tv.start(q.path, t, pos / 1000,
                     audioPick = { list -> val (l, n) = selectedTrack(MC.TRACK_TYPE_AUDIO); FnTvParse.pickAudio(list, l, n) },
                     subPick = { list -> FnTvParse.pickSubtitle(list, embeddedSubLang(q)) })

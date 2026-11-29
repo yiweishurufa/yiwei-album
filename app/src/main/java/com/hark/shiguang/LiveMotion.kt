@@ -130,11 +130,11 @@ object LiveMotion {
     /** A url (http with the app's auth, or file://) the player can open; null when there is no moving part. */
     suspend fun playable(p: Photo): String? = withContext(Dispatchers.IO) {
         if (!p.isLive) return@withContext null
-        runCatching {
+        suspendRunCatching {
             if (p.isCloud) {
                 p.liveVideo ?: embeddedFile(p)?.let { Uri.fromFile(it).toString() }
             } else {
-                val src = NasX.motionVideo(p) ?: return@runCatching null
+                val src = NasX.motionVideo(p) ?: return@suspendRunCatching null
                 if (!src.embedded) src.url else embeddedFile(p)?.let { Uri.fromFile(it).toString() }
             }
         }.onFailure { Diag.e("LIVE", it) }.getOrNull()
@@ -144,7 +144,7 @@ object LiveMotion {
     suspend fun save(ctx: Context, p: Photo) {
         val c = ctx.applicationContext
         val name = p.fileName.substringBeforeLast('.').ifEmpty { "live_${p.id}" }
-        runCatching {
+        suspendRunCatching {
             if (p.isCloud && p.liveVideo != null) {
                 val src = CloudPhotos.source(p.source) ?: error("网盘账户已移除")
                 Transfers.download(c, p.liveVideo, "$name.mov", src.headers(p.liveVideo), true)

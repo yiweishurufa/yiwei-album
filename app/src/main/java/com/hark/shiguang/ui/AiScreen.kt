@@ -66,7 +66,7 @@ fun AiSettingsScreen() {
                         modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(C.Accent.copy(alpha = 0.12f)).clickable(enabled = !freeBusy) {
                             freeBusy = true; freeErr = null
                             scope.launch {
-                                runCatching { AiClient.freeModels() }.onSuccess { freeList = it; if (it.isEmpty()) freeErr = "今天没有免费模型" }
+                                suspendRunCatching { AiClient.freeModels() }.onSuccess { freeList = it; if (it.isEmpty()) freeErr = "今天没有免费模型" }
                                     .onFailure { freeErr = it.message ?: "获取失败" }
                                 freeBusy = false
                             }

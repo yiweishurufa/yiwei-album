@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import com.hark.shiguang.suspendRunCatching
 import android.graphics.*
 import android.view.MotionEvent
 import androidx.compose.foundation.background
@@ -173,7 +174,7 @@ fun PhotoMapScreen(dav: Boolean) {
                     val (la, lo) = Gcj.fromWgs(m.lat, m.lng)
                     MapPt(la, lo, m.lat, m.lng, 1, p.thumbS, p)
                 }
-            } else runCatching { NasX.mapPoints(MapBounds(90.0, 180.0, -90.0, -180.0)) }.onFailure { err = it.message }.getOrDefault(emptyList()).map {
+            } else suspendRunCatching { NasX.mapPoints(MapBounds(90.0, 180.0, -90.0, -180.0)) }.onFailure { err = it.message }.getOrDefault(emptyList()).map {
                 val (la, lo) = Gcj.fromWgs(it.lat, it.lng); MapPt(la, lo, it.lat, it.lng, it.count.coerceAtLeast(1), it.cover, null)
             }
         }
@@ -240,7 +241,7 @@ private fun OsmMap(pts: List<MapPt>, onTap: (MapCluster) -> Unit) {
             val dens = c.resources.displayMetrics.density
             overlays.add(ClusterOverlay(pts, dens, accent, { tapCb(it) }, { url ->
                 if (pending.add(url) && pending.size < 400) scope.launch {
-                    val r = runCatching { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(160).allowHardware(false).build()) }.getOrNull()
+                    val r = suspendRunCatching { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(160).allowHardware(false).build()) }.getOrNull()
                     val b = ((r as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
                     if (b != null) { thumbs[url] = b; mapRef?.invalidate() }
                 }

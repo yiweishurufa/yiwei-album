@@ -51,7 +51,7 @@ object Transfers {
             scope.launch {
                 gate.withPermit {
                     t.state = TState.RUNNING
-                    runCatching { work { p -> t.progress = p.coerceIn(0f, 1f) } }
+                    suspendRunCatching { work { p -> t.progress = p.coerceIn(0f, 1f) } }
                         .onSuccess { t.progress = 1f; t.state = TState.DONE }
                         .onFailure { e -> t.state = TState.FAILED; t.error = e.message ?: "失败"; Diag.e("XFER", e) }
                 }
@@ -132,7 +132,7 @@ data class LocalMedia(val uri: Uri, val name: String, val size: Long, val mime: 
 object LocalMediaReader {
     suspend fun describe(c: Context, uri: Uri): LocalMedia = withContext(Dispatchers.IO) {
         var name = uri.lastPathSegment ?: "file"; var size = -1L
-        runCatching {
+        suspendRunCatching {
             c.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { cur ->
                 if (cur.moveToFirst()) { name = cur.getString(0) ?: name; size = cur.getLong(1) }
             }

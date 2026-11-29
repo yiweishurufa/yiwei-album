@@ -92,7 +92,7 @@ fun ConnectionSettingsContent(onClose: () -> Unit) {
                     listOf("auto" to "自动", "lan" to "仅内网", "wan" to "仅外网").forEach { (k, t) ->
                         val on = a.mode == k
                         Box(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (on) C.Surface2 else Color.Transparent).clickable {
-                            NasAccounts.update(a.copy(mode = k)); scope.launch { runCatching { Endpoint.autoSelect() }; HomeState.clear() }
+                            NasAccounts.update(a.copy(mode = k)); scope.launch { suspendRunCatching { Endpoint.autoSelect() }; HomeState.clear() }
                         }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) { Text(t, color = if (on) C.Text else C.Sub, fontSize = 14.sp) }
                     }
                 }
@@ -100,7 +100,7 @@ fun ConnectionSettingsContent(onClose: () -> Unit) {
                 Text("当前：" + if (testing) "测速中…" else if (Endpoint.latency >= 0) "${Endpoint.active.ifEmpty { "当前地址" }} · ${Endpoint.latency} ms" else "连不上",
                     color = if (!testing && Endpoint.latency < 0) C.Danger else C.Sub, fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !testing) {
-                        testing = true; scope.launch { runCatching { Endpoint.autoSelect() }; testing = false }
+                        testing = true; scope.launch { suspendRunCatching { Endpoint.autoSelect() }; testing = false }
                     }.padding(horizontal = 6.dp, vertical = 6.dp))
                 Spacer(Modifier.height(6.dp))
                 Card {
@@ -147,9 +147,9 @@ fun ConnectionSettingsContent(onClose: () -> Unit) {
         InputDialog(if (lan) "内网地址" else "外网地址", if (lan) a.lanUrl else a.wanUrl, if (lan) "192.168.1.10:5666" else "nas.example.com 或 IP:端口", "保存", onDismiss = { editLan = false; editWan = false }) { v ->
             editLan = false; editWan = false
             scope.launch {
-                val u = if (v.isBlank()) "" else runCatching { Endpoint.resolve(v) }.getOrDefault(v)
+                val u = if (v.isBlank()) "" else suspendRunCatching { Endpoint.resolve(v) }.getOrDefault(v)
                 NasAccounts.update(if (lan) a.copy(lanUrl = u) else a.copy(wanUrl = u))
-                runCatching { Endpoint.autoSelect() }
+                suspendRunCatching { Endpoint.autoSelect() }
                 toast(ctx, "已保存")
             }
         }

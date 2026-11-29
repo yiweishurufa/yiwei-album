@@ -1,5 +1,6 @@
 package com.hark.shiguang.cloud
 
+import com.hark.shiguang.suspendRunCatching
 import com.hark.shiguang.data.FnClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -124,7 +125,7 @@ suspend fun CloudSource.scanMedia(root: String = "/", maxItems: Int = 5000, onBa
                     sem.acquire()
                     try {
                         if (emitted.get() < maxItems) {
-                            val items = runCatching { list(dir) }.getOrDefault(emptyList())
+                            val items = suspendRunCatching { list(dir) }.getOrDefault(emptyList())
                             val n = ArrayList<String>(); handle(items, d, n); next.addAll(n)
                         }
                     } finally { sem.release() }

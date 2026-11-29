@@ -162,12 +162,12 @@ class MusicLib(val sourceKey: String) {
     fun ensure() {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
-            val d = runCatching { JSONObject(File(dir, "config.json").readText()).optJSONArray("dirs")?.objs().orEmpty().map { MusicDir(it.optString("path"), it.optString("name")) } }.getOrNull()
+            val d = suspendRunCatching { JSONObject(File(dir, "config.json").readText()).optJSONArray("dirs")?.objs().orEmpty().map { MusicDir(it.optString("path"), it.optString("name")) } }.getOrNull()
             // H1: older libraries may hold the same song twice (nested music folders) — duplicate ids crash the LazyColumn keys.
-            val l = runCatching { JSONArray(File(dir, "library.json").readText()).objs().map(Track::of).distinctBy { it.id } }.getOrDefault(emptyList())
+            val l = suspendRunCatching { JSONArray(File(dir, "library.json").readText()).objs().map(Track::of).distinctBy { it.id } }.getOrDefault(emptyList())
             val fv = readIds("favorites.json"); val rc = readIds("recent.json")
             loadArtistPhotos()
-            runCatching { MusicNames.update(l) }.onFailure { Diag.e("MUSIC", it) }
+            suspendRunCatching { MusicNames.update(l) }.onFailure { Diag.e("MUSIC", it) }
             withContext(Dispatchers.Main) {
                 if (d != null && !dirsTouched) dirs = d
                 if (tracks.isEmpty()) tracks.addAll(l)
@@ -245,7 +245,7 @@ class MusicLib(val sourceKey: String) {
         runCatching { JSONArray(File(dir, name).readText()).let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() } } }.getOrDefault(emptyList())
     /** Writes the list as it is when the write runs, so an older write finishing late never leaves stale ids on disk. */
     private fun writeIds(name: String, ids: () -> List<String>) {
-        scope.launch { synchronized(this@MusicLib) { runCatching { File(dir, name).writeText(JSONArray(ids()).toString()) }.onFailure { Diag.e("MUSIC", it) } } }
+        scope.launch { synchronized(this@MusicLib) { runCatching { File(dir, name).writeText(JSONArray(ids()).toString()) }.onFailure { Diag.e("MUSIC", it) } } }   // 同步
     }
     /** Main thread. Returns true when the track is now a favourite. */
     fun toggleFav(id: String): Boolean {
@@ -378,7 +378,7 @@ class MusicLib(val sourceKey: String) {
             if (manual) {
                 book.reset()
                 // 1.7.43：手动刷新时「查过没有歌词」的记号也清掉，播放时立即重新联网找歌词
-                runCatching { lyricsDir.listFiles { f -> f.name.endsWith(".none") }?.forEach { it.delete() } }
+                suspendRunCatching { lyricsDir.listFiles { f -> f.name.endsWith(".none") }?.forEach { it.delete() } }
             }
             var newFiles = 0; var readOk = 0; var readFail = 0; var deferred = 0
             try {
@@ -422,7 +422,7 @@ class MusicLib(val sourceKey: String) {
                         launch {
                             gate.withPermit {
                                 // 1.7.16：读失败（网络 / 地址）时保持未读（scanned = false），下次扫描重试；以前记成已读，永远不再刮削
-                                val n = runCatching { readTags(t, folders[t.folder].orEmpty(), coverCache) }
+                                val n = suspendRunCatching { readTags(t, folders[t.folder].orEmpty(), coverCache) }
                                     .onSuccess { book.ok(t.id) }
                                     .getOrElse { e -> book.fail(t.id); if (failed.incrementAndGet() <= 3) Diag.log("MUSIC", "tag read failed, retry after backoff (attempt ${book.attempts(t.id)}): ${e.javaClass.simpleName} ${e.message?.take(80)}"); t }
                                 batch.add(n)
@@ -467,7 +467,7 @@ class MusicLib(val sourceKey: String) {
                                     g2.withPermit {
                                         // 1.7.16：联网出异常时不记为「已补全」，下次扫描再试（查无结果才记）
                                         val tr = StringBuilder()
-                                        val n = runCatching { MusicOnline.complete(this@MusicLib, t, albumArt, urlArt, artistArt, tr) }
+                                        val n = suspendRunCatching { MusicOnline.complete(this@MusicLib, t, albumArt, urlArt, artistArt, tr) }
                                             .fold({ r ->
                                                 book.ok("on:" + t.id)
                                                 if (Music.gotSomething(t, r)) hits.incrementAndGet() else misses.incrementAndGet()
@@ -489,7 +489,7 @@ class MusicLib(val sourceKey: String) {
                     Diag.log("MUSIC", "online done: ${hits.get()} found, ${misses.get()} not found, ${fails.get()} failed" + if (lastFail.isNotEmpty()) " (last: $lastFail)" else "")
                     if (manual) withContext(Dispatchers.Main) { onlineNote = Music.onlineSummary(need.size, hits.get(), misses.get(), fails.get(), lastFail) }
                     MusicNames.update(tracks.toList())
-                    runCatching { fetchArtistPhotos(seedPhotos) }.onFailure { if (it is CancellationException) throw it; Diag.e("MUSIC", it) }
+                    suspendRunCatching { fetchArtistPhotos(seedPhotos) }.onFailure { if (it is CancellationException) throw it; Diag.e("MUSIC", it) }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 Diag.log("MUSIC", "scan failed: ${e.javaClass.simpleName} ${e.message?.take(120)} (keeping ${tracks.size} cached tracks)")
@@ -545,7 +545,7 @@ class MusicLib(val sourceKey: String) {
                             val reuse = useSnaps && dm > 0 && snap != null && snap.mtime == dm
                             val l = if (reuse) { synchronized(stats) { stats[1]++ }; snap!!.files } else {
                                 synchronized(stats) { stats[0]++ }
-                                runCatching { fs.list(d) }.getOrElse { if (d == root) throw it else emptyList() }.also { fresh ->
+                                suspendRunCatching { fs.list(d) }.getOrElse { if (d == root) throw it else emptyList() }.also { fresh ->
                                     // only leaf folders are reusable: a sub folder's own changes don't touch this folder's time
                                     if (dm > 0 && fresh.none { it.isDir }) dirSnaps[d] = DirSnap(dm, fresh) else dirSnaps.remove(d)
                                 }
@@ -637,7 +637,7 @@ class MusicLib(val sourceKey: String) {
             val c = covers.getOrPut(t.folder) { folderCover(siblings) ?: "" }
             if (c.isNotEmpty()) t = t.copy(artPath = c)
         }
-        if (tags.lyrics.isNotBlank() && t.lrcPath == null) runCatching { File(lyricsDir, "${t.id}.lrc").writeText(tags.lyrics) }
+        if (tags.lyrics.isNotBlank() && t.lrcPath == null) suspendRunCatching { File(lyricsDir, "${t.id}.lrc").writeText(tags.lyrics) }
         return t
     }
 
@@ -648,7 +648,7 @@ class MusicLib(val sourceKey: String) {
         if (pick.size > 12L * 1024 * 1024) return null   // a huge scan isn't worth the memory
         val b = withContext(Dispatchers.IO) {
             BIG_GATE.acquire()
-            try { runCatching { fs.bytes(pick.path) }.getOrNull()?.let { shrinkArt(it) } } finally { BIG_GATE.release() }
+            try { suspendRunCatching { fs.bytes(pick.path) }.getOrNull()?.let { shrinkArt(it) } } finally { BIG_GATE.release() }
         } ?: return null
         return saveArt(b)
     }
@@ -682,17 +682,17 @@ class MusicLib(val sourceKey: String) {
      */
     suspend fun lyrics(t: Track): String? = withContext(Dispatchers.IO) {
         val f = File(lyricsDir, "${t.id}.lrc")
-        if (f.exists() && f.length() > 0) { runCatching { f.setLastModified(System.currentTimeMillis()) }; return@withContext f.readText() }
-        t.lrcPath?.let { p -> runCatching { fs.bytes(p) }.getOrNull()?.let { MusicTags.decodeText(it) }?.takeIf { it.isNotBlank() }?.let { f.writeText(it); pruneCaches(); return@withContext it } }
+        if (f.exists() && f.length() > 0) { suspendRunCatching { f.setLastModified(System.currentTimeMillis()) }; return@withContext f.readText() }
+        t.lrcPath?.let { p -> suspendRunCatching { fs.bytes(p) }.getOrNull()?.let { MusicTags.decodeText(it) }?.takeIf { it.isNotBlank() }?.let { f.writeText(it); pruneCaches(); return@withContext it } }
         val net = File(lyricsDir, "${t.id}.net.lrc")
-        if (net.exists() && net.length() > 0) { runCatching { net.setLastModified(System.currentTimeMillis()) }; return@withContext net.readText() }
+        if (net.exists() && net.length() > 0) { suspendRunCatching { net.setLastModified(System.currentTimeMillis()) }; return@withContext net.readText() }
         val none = File(lyricsDir, "${t.id}.none")
-        if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * 86400_000L && runCatching { none.readText() }.getOrNull() == NONE_V) return@withContext null
+        if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * 86400_000L && suspendRunCatching { none.readText() }.getOrNull() == NONE_V) return@withContext null
         if (!MusicPrefs.online) return@withContext null
         val r = try { MusicOnline.lyrics(t) } catch (e: java.io.IOException) { Diag.log("MUSIC", "online lyrics failed (will retry next time): ${e.message?.take(80)}"); return@withContext null }
             catch (e: Exception) { Diag.e("MUSIC", e); return@withContext null }
-        if (r == null || r.text.isBlank()) { Diag.log("MUSIC", "online lyrics: none for「${t.displayTitle}」/ ${t.artist.ifBlank { "?" }} (query「${MusicOnline.queryOf(t).title}」)"); runCatching { none.writeText(NONE_V) }; null }
-        else { runCatching { net.writeText(r.text) }; none.delete(); pruneCaches(); Diag.log("MUSIC", "online lyrics from ${r.from}, synced=${r.synced}"); r.text }
+        if (r == null || r.text.isBlank()) { Diag.log("MUSIC", "online lyrics: none for「${t.displayTitle}」/ ${t.artist.ifBlank { "?" }} (query「${MusicOnline.queryOf(t).title}」)"); suspendRunCatching { none.writeText(NONE_V) }; null }
+        else { suspendRunCatching { net.writeText(r.text) }; none.delete(); pruneCaches(); Diag.log("MUSIC", "online lyrics from ${r.from}, synced=${r.synced}"); r.text }
     }
 
     /** 把曲库里 [id] 这首换成 [n]（主线程），写盘。 */
@@ -710,7 +710,7 @@ class MusicLib(val sourceKey: String) {
     suspend fun rematch(t: Track): Track = withContext(Dispatchers.IO) {
         dropOnlineLyrics(t.id)
         File(lyricsDir, "${t.id}.lrc").delete()   // 内嵌 / 同目录歌词下面重读时会再写回来
-        val siblings = runCatching { fs.list(t.folder) }.getOrDefault(emptyList()).filter { !it.isDir }
+        val siblings = suspendRunCatching { fs.list(t.folder) }.getOrDefault(emptyList()).filter { !it.isDir }
         var n = readTags(t.copy(artPath = null, online = false, onVer = 0), siblings, HashMap())
         if (MusicPrefs.online) {
             val tr = StringBuilder()

@@ -118,7 +118,7 @@ private fun DavGroupsBody(r: Route.DavGroups, overrides: MutableMap<String, Bool
     LaunchedEffect(r) { lib.ensure() }
     LaunchedEffect(r, v, lib.photos.size) {
         if (ready) kotlinx.coroutines.delay(1500)
-        val g = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { compute() }.getOrNull() } ?: return@LaunchedEffect
+        val g = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { suspendRunCatching { compute() }.getOrNull() } ?: return@LaunchedEffect
         val keepSel = del.toMap()
         groups.clear(); groups.addAll(g)
         DavGroupsCache.map[cacheKey] = g
@@ -152,9 +152,9 @@ private fun DavGroupsBody(r: Route.DavGroups, overrides: MutableMap<String, Bool
                     val best = Quality.best(g)
                     val selected = g.filter { p -> p.key in listKeys && p !== best }
                     if (selected.isEmpty()) continue
-                    val bestHash = runCatching { lib.fullSha256(best.cloudPath) }.getOrNull()
+                    val bestHash = suspendRunCatching { lib.fullSha256(best.cloudPath) }.getOrNull()
                     for (p in selected) {
-                        val h = runCatching { lib.fullSha256(p.cloudPath) }.getOrNull()
+                        val h = suspendRunCatching { lib.fullSha256(p.cloudPath) }.getOrNull()
                         when {
                             h == null || bestHash == null -> { unverified++; keep.add(p) }
                             h == bestHash -> keep.add(p)
@@ -167,7 +167,7 @@ private fun DavGroupsBody(r: Route.DavGroups, overrides: MutableMap<String, Bool
                 if (unverified > 0) toast(ctx, "$unverified 张未能全文校验（文件过大或读取失败），请自行确认")
                 if (verified.isEmpty()) { busy = false; return@launch }
             }
-            runCatching { Ops.delete(verified) }.onSuccess {
+            suspendRunCatching { Ops.delete(verified) }.onSuccess {
                 val keys = verified.map { it.key }.toSet()
                 lib.photos.removeAll { it.key in keys }
                 keys.forEach { overrides.remove(it) }

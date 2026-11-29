@@ -409,7 +409,7 @@ private fun NowPlayingTopBar(t: Track?, sourceKey: String?, lib: MusicLib?, onCl
                     menu = false
                     toast(ctx, "正在重新匹配…")
                     Ops.launch {
-                        runCatching { lib.rematch(t) }
+                        suspendRunCatching { lib.rematch(t) }
                             .onSuccess { n -> toast(ctx, if (n.artPath != null) "已重新匹配" else "已重新匹配，没有找到可信的封面") }
                             .onFailure { failToast(ctx, it, "重新匹配失败") }
                     }

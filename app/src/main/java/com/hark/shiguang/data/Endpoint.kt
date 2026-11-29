@@ -1,5 +1,6 @@
 package com.hark.shiguang.data
 
+import com.hark.shiguang.suspendRunCatching
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +78,7 @@ object Endpoint {
         val order = (reachable + cands).distinct()
         var last: Throwable? = null
         for (base in order) {
-            val r = runCatching { kotlinx.coroutines.withTimeout(12_000) { FnClient.login(base, u, p, otp) } }
+            val r = suspendRunCatching { kotlinx.coroutines.withTimeout(12_000) { FnClient.login(base, u, p, otp) } }
             r.onSuccess { tk -> latency = probes.filterNotNull().firstOrNull { it.first == base }?.second ?: latency; return@coroutineScope base to tk }
             val e = r.exceptionOrNull() ?: continue
             Diag.log("LOGIN", "try $base -> ${e.message}")
@@ -130,7 +131,7 @@ object Endpoint {
         var lastErr: String? = null
         repeat(3) { i ->
             val t0 = System.nanoTime()
-            runCatching {
+            suspendRunCatching {
                 probeClient.newCall(Request.Builder().url("$b/").header("Cache-Control", "no-cache").build()).execute().use { r ->
                     val body = r.body?.string().orEmpty(); if (i == 0) html = body
                 }
@@ -152,7 +153,7 @@ object Endpoint {
         val buf = ByteArray(64 * 1024)
         while (System.nanoTime() - t0 < limit && fails < 6) {
             val (u, auth) = urls[i++ % urls.size]
-            val ok = runCatching {
+            val ok = suspendRunCatching {
                 val rb = Request.Builder().url(u).header("Cache-Control", "no-cache")
                 if (auth) { com.hark.shiguang.data.NasX.streamHeaders(u).forEach { (k, v) -> rb.header(k, v) } }
                 speedClient.newCall(rb.build()).execute().use { r ->

@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import com.hark.shiguang.suspendRunCatching
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -148,11 +149,11 @@ object CloudPhotos {
         if (src is com.hark.shiguang.cloud.WebDavSource) {
             // H13: a WebDAV raw url is only string building — no coroutine per item (60 000 items = 60 000 coroutines before)
             // (off the caller's thread: the cold-start index load calls this from the main thread)
-            withContext(Dispatchers.Default) { media.mapNotNull { e -> build(e, if (needRaw(e)) runCatching { src.rawUrl(e) }.getOrNull() else null) } }
+            withContext(Dispatchers.Default) { media.mapNotNull { e -> build(e, if (needRaw(e)) suspendRunCatching { src.rawUrl(e) }.getOrNull() else null) } }
         } else {
             // sources whose raw url needs a network call: concurrent, but in chunks instead of one coroutine per item at once
             media.chunked(256).flatMap { chunk ->
-                chunk.map { e -> async(Dispatchers.IO) { build(e, if (needRaw(e)) gate.withPermit { runCatching { src.rawUrl(e) }.getOrNull() } else null) } }.awaitAll()
+                chunk.map { e -> async(Dispatchers.IO) { build(e, if (needRaw(e)) gate.withPermit { suspendRunCatching { src.rawUrl(e) }.getOrNull() } else null) } }.awaitAll()
             }.filterNotNull()
         }
     }
@@ -175,7 +176,7 @@ object Ops {
         com.hark.shiguang.NasAccounts.remove(target)
         // 全面审查 B5：顺带删掉这个账号在本机的索引、人脸、影视海报、音乐封面
         com.hark.shiguang.Movies.forget("fn:$target"); com.hark.shiguang.Music.forget("fn:$target")
-        if (clearDisk) launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { java.io.File(App.ctx.filesDir, "fn/$target").deleteRecursively() } } }
+        if (clearDisk) launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { suspendRunCatching { java.io.File(App.ctx.filesDir, "fn/$target").deleteRecursively() } } }
         // 1.7.24：账号移除后首页离线缓存（文件名、地点）也不再留着
         else launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.hark.shiguang.TimelineCache.clear(target) } }
         HomeState.clear()
@@ -198,7 +199,7 @@ object Ops {
         }
         cloud(photos).forEach { p ->
             launch {
-                runCatching {
+                suspendRunCatching {
                     val src = CloudPhotos.source(p.source) ?: error("网盘账户已移除")
                     val e = CloudPhotos.entryOf(p) ?: error("文件信息丢失，请刷新后再试")
                     val url = withContext(Dispatchers.IO) { src.rawUrl(e) }
@@ -224,7 +225,7 @@ object Ops {
         if (photos.isEmpty()) return
         toast(ctx, "正在准备分享…")
         launch {
-            runCatching {
+            suspendRunCatching {
                 val files = withContext(Dispatchers.IO) {
                     val dir = File(ctx.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
                     photos.take(30).map { p -> fetchTo(p, dir) }
@@ -247,7 +248,7 @@ object Ops {
     fun copyImage(ctx: Context, p: Photo) {
         if (p.isVideo) return
         launch {
-            runCatching {
+            suspendRunCatching {
                 val f = withContext(Dispatchers.IO) {
                     val req = coil.request.ImageRequest.Builder(ctx).data(p.thumbM.ifEmpty { p.original }).allowHardware(false)
                         // 1.7.30：没有中图时会退到原图——几十兆像素的原图整张解码进内存会 OOM，限制到 2560 像素（够聊天里看）
@@ -296,9 +297,9 @@ object Ops {
         val n = nas(photos)
         if (n.isNotEmpty()) {
             NasX.delete(n.map { it.id })
-            if (Store.getStr("nas.deleteForever") == "1") runCatching { NasX.recycleDeleteForever(n.map { it.id }) }
+            if (Store.getStr("nas.deleteForever") == "1") suspendRunCatching { NasX.recycleDeleteForever(n.map { it.id }) }
             val gone = n.map { it.id }.toSet()
-            runCatching { HomeState.timeline.photos.removeAll { it.id in gone && !it.isCloud } }
+            suspendRunCatching { HomeState.timeline.photos.removeAll { it.id in gone && !it.isCloud } }
             HomeState.dirty = true
         }
         val c = cloud(photos)
@@ -309,7 +310,7 @@ object Ops {
             ps.forEach { p ->
                 val e = CloudPhotos.entryOf(p) ?: com.hark.shiguang.cloud.CloudEntry(p.fileName, p.cloudPath, false, p.size, 0, null, !p.isVideo, p.isVideo)
                 // 优化 5：WebDAV 删除先进 App 内回收站（最近删除，30 天）；关掉开关时照旧直接删除
-                runCatching { if (src is com.hark.shiguang.cloud.WebDavSource && com.hark.shiguang.DavRecycle.enabled) com.hark.shiguang.DavRecycle.trash(acc, src, e) else src.delete(e) }
+                suspendRunCatching { if (src is com.hark.shiguang.cloud.WebDavSource && com.hark.shiguang.DavRecycle.enabled) com.hark.shiguang.DavRecycle.trash(acc, src, e) else src.delete(e) }
                     .onSuccess { ok.add(p.cloudPath) }.onFailure { failed.add(it.message ?: p.fileName) }
             }
             if (ok.isNotEmpty()) com.hark.shiguang.Dav.lib(acc).removeLocal(ok)
@@ -396,7 +397,7 @@ fun openPerson(p: com.hark.shiguang.data.Person) {
 @Composable
 fun RemoveSourceDialog(title: String, msg: String, okText: String, dir: java.io.File, onDismiss: () -> Unit, onOk: (clearDisk: Boolean) -> Unit) {
     var clear by remember { mutableStateOf(true) }
-    val size by produceState(-1L, dir) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L) } }
+    val size by produceState(-1L, dir) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { suspendRunCatching { dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L) } }
     AppAlertDialog(
         onDismissRequest = onDismiss, containerColor = C.Surface,
         title = { Text(title, color = C.Text) },
@@ -487,7 +488,7 @@ fun <T> CreateAlbumDialog(onDismiss: () -> Unit, create: suspend (String) -> T, 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     InputDialog("新建相册", "", "相册名称", "创建", onDismiss = onDismiss) { name ->
         onDismiss()
-        Ops.launch { runCatching { create(name) }.onSuccess { onPick(it) }.onFailure { failToast(ctx, it, "创建失败") } }
+        Ops.launch { suspendRunCatching { create(name) }.onSuccess { onPick(it) }.onFailure { failToast(ctx, it, "创建失败") } }
     }
 }
 
@@ -587,7 +588,7 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = Space.xs).padding(bottom = Space.s), horizontalArrangement = Arrangement.SpaceEvenly) {
             if (anyNas) SelAction(k++, KI.heart(), "收藏") {
                 val l = Selection.list
-                Ops.launch { runCatching { Ops.collect(l, true) }.onSuccess { toast(ctx, "已收藏 ${l.size} 项"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
+                Ops.launch { suspendRunCatching { Ops.collect(l, true) }.onSuccess { toast(ctx, "已收藏 ${l.size} 项"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
             }
             SelAction(k++, KI.download(), "下载") { Ops.download(ctx, Selection.list); Selection.clear() }
             SelAction(k++, KI.share(), "分享") { Ops.share(ctx, Selection.list) }
@@ -596,11 +597,11 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
             if (inAlbum != null) {
                 if (sel.size == 1) SelAction(k++, KI.photos(), "设为封面") {
                     val p = sel.first()
-                    Ops.launch { runCatching { AlbumOps.setCover(inAlbum, p) }.onSuccess { toast(ctx, "已设为封面"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
+                    Ops.launch { suspendRunCatching { AlbumOps.setCover(inAlbum, p) }.onSuccess { toast(ctx, "已设为封面"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
                 }
                 SelAction(k++, KI.minusCircle(), "移出相册") {
                     val l = Selection.list
-                    Ops.launch { runCatching { AlbumOps.remove(inAlbum, l) }.onSuccess { toast(ctx, "已移出 ${l.size} 项"); Selection.clear(); onChanged() }.onFailure { failToast(ctx, it, "失败") } }
+                    Ops.launch { suspendRunCatching { AlbumOps.remove(inAlbum, l) }.onSuccess { toast(ctx, "已移出 ${l.size} 项"); Selection.clear(); onChanged() }.onFailure { failToast(ctx, it, "失败") } }
                 }
             }
             SelExtra.actions.forEach { a -> SelAction(k++, a.icon, a.label, if (a.danger) C.Danger else C.Text) { a.run(Selection.list) } }
@@ -614,14 +615,14 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
     if (albumPick) AlbumPicker(onDismiss = { albumPick = false }) { a ->
         albumPick = false
         val l = Selection.list
-        Ops.launch { runCatching { Ops.addToAlbum(a, l) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
+        Ops.launch { suspendRunCatching { Ops.addToAlbum(a, l) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
     }
     if (davPick) {
         val lib = com.hark.shiguang.Dav.lib(sel.first().source)
         DavAlbumPicker(lib, onDismiss = { davPick = false }) { a ->
             davPick = false
             val l = Selection.list
-            Ops.launch { runCatching { lib.addTo(a.id, l.map { it.cloudPath }) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
+            Ops.launch { suspendRunCatching { lib.addTo(a.id, l.map { it.cloudPath }) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
         }
     }
     if (confirm) {
@@ -631,7 +632,7 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
             confirm = false
             val l = Selection.list
             // 部分删除失败时，已删掉的那些也要从列表里消失：以前失败只弹提示，不刷新，已删的照片还留在网格和选择里
-            Ops.launch { runCatching { Ops.delete(l) }.onSuccess { toast(ctx, "已删除 ${l.size} 项"); Selection.clear(); onChanged() }.onFailure { failToast(ctx, it, "删除失败"); Selection.clear(); onChanged() } }
+            Ops.launch { suspendRunCatching { Ops.delete(l) }.onSuccess { toast(ctx, "已删除 ${l.size} 项"); Selection.clear(); onChanged() }.onFailure { failToast(ctx, it, "删除失败"); Selection.clear(); onChanged() } }
         }
     }
 }

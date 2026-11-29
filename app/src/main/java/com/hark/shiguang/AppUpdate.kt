@@ -131,7 +131,7 @@ object AppUpdate {
         val last = Store.getStr("upd.last").toLongOrNull() ?: 0L
         if (System.currentTimeMillis() - last < 12 * 3600_000L) return
         Store.putStr("upd.last", System.currentTimeMillis().toString())
-        runCatching { latest() }.onSuccess { r -> if (r != null && Store.getStr("upd.skip") != r.skipKey) offer = r }
+        suspendRunCatching { latest() }.onSuccess { r -> if (r != null && Store.getStr("upd.skip") != r.skipKey) offer = r }
             .onFailure { Diag.log("UPD", "check failed: ${it.message}") }
     }
 
@@ -151,7 +151,7 @@ object AppUpdate {
      * 更新窗口照常显示 version.json 里的 notes，不影响下载和安装。
      */
     suspend fun loadChanges(r: Release): List<Changelog.Version>? = withContext(Dispatchers.IO) {
-        runCatching { Changelog.between(Changelog.parse(fetchText(CHANGELOG_URL)), BuildInfo.version, r.version) }
+        suspendRunCatching { Changelog.between(Changelog.parse(fetchText(CHANGELOG_URL)), BuildInfo.version, r.version) }
             .onFailure { Diag.log("UPD", "changelog failed: ${it.message}") }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
@@ -168,7 +168,7 @@ object AppUpdate {
             nm?.createNotificationChannel(NotificationChannel("update", "应用更新", NotificationManager.IMPORTANCE_LOW))
         fun note(p: Int, text: String, ongoing: Boolean) {
             val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(c, "update") else @Suppress("DEPRECATION") android.app.Notification.Builder(c)
-            runCatching { nm?.notify(4109, b.setSmallIcon(R.drawable.ic_notify).setContentTitle("一维相册 ${r.version}").setContentText(text).setOngoing(ongoing).setOnlyAlertOnce(true)
+            runCatching { nm?.notify(4109, b.setSmallIcon(R.drawable.ic_notify).setContentTitle("一维相册 ${r.version}").setContentText(text).setOngoing(ongoing).setOnlyAlertOnce(true)   // 同步
                 .apply { if (p in 0..100 && ongoing) setProgress(100, p, false) }.build()) }
         }
         val dir = File(c.cacheDir, "update").apply { mkdirs() }
@@ -213,11 +213,11 @@ object AppUpdate {
             true
         } catch (e: SignatureMismatch) {
             Diag.log("UPD", "download failed: signature mismatch, installer NOT launched")
-            progress = -1f; runCatching { nm?.cancel(4109) }; runCatching { out.delete() }
+            progress = -1f; suspendRunCatching { nm?.cancel(4109) }; suspendRunCatching { out.delete() }
             signatureMismatchAbort(c, e.message ?: "签名不一致，需先卸载旧版")
         } catch (e: Exception) {
             Diag.log("UPD", "update failed: ${e.message}")
-            progress = -1f; runCatching { nm?.cancel(4109) }
+            progress = -1f; suspendRunCatching { nm?.cancel(4109) }
             withContext(Dispatchers.Main) {
                 android.widget.Toast.makeText(c, "应用内更新失败。${e.message}\n可在更新窗口点「浏览器下载」。", android.widget.Toast.LENGTH_LONG).show()
             }

@@ -92,7 +92,7 @@ class LibraryWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         return try {
             lib.ensure()
             // the first full scan belongs to the foreground (it shows progress); here only the cheap incremental pass
-            if (lib.photos.isNotEmpty() && !lib.scanning) runCatching { lib.scan(full = false, reason = "系统定时后台整理（每 6 小时）") }
+            if (lib.photos.isNotEmpty() && !lib.scanning) suspendRunCatching { lib.scan(full = false, reason = "系统定时后台整理（每 6 小时）") }
                 .onFailure { if (it is CancellationException) throw it; Diag.log("WORK", "scan failed: ${it.javaClass.simpleName}") }
             if (lib.photos.isNotEmpty() && !ScanPolicy.paused) {
                 // constraints already hold; manual=false keeps every runner's own pause / switch checks

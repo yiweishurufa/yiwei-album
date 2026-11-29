@@ -27,7 +27,7 @@ object Dlna {
 
     suspend fun discover(c: Context, timeoutMs: Int = 3500): List<DlnaDevice> = withContext(Dispatchers.IO) {
         val wifi = c.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        val lock = wifi?.createMulticastLock("yiwei-dlna")?.apply { setReferenceCounted(false); runCatching { acquire() } }
+        val lock = wifi?.createMulticastLock("yiwei-dlna")?.apply { setReferenceCounted(false); suspendRunCatching { acquire() } }
         val locations = LinkedHashSet<String>()
         try {
             DatagramSocket(null).use { s ->
@@ -46,8 +46,8 @@ object Dlna {
                     Regex("(?im)^location:\\s*(\\S+)").find(text)?.groupValues?.get(1)?.let { locations += it.trim() }
                 }
             }
-        } finally { runCatching { lock?.release() } }
-        locations.map { async { runCatching { describe(it) }.getOrNull() } }.awaitAll().filterNotNull().distinctBy { it.avTransport }
+        } finally { runCatching { lock?.release() } }   // finally 里：同步收尾，取消时也要执行完
+        locations.map { async { suspendRunCatching { describe(it) }.getOrNull() } }.awaitAll().filterNotNull().distinctBy { it.avTransport }
     }
 
     private fun describe(location: String): DlnaDevice? {
@@ -170,8 +170,8 @@ object CastProxy {
 
     private fun loop(ss: ServerSocket) = scope.launch {
         while (!ss.isClosed) {
-            val sock = runCatching { ss.accept() }.getOrNull() ?: break
-            launch { runCatching { handle(sock) }; runCatching { sock.close() } }
+            val sock = suspendRunCatching { ss.accept() }.getOrNull() ?: break
+            launch { suspendRunCatching { handle(sock) }; suspendRunCatching { sock.close() } }
         }
     }
 

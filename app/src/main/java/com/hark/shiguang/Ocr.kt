@@ -73,7 +73,7 @@ object OcrRunner {
     /** 只读计数（设置页打开时调用）。 */
     suspend fun refresh(lib: DavLib) = withContext(Dispatchers.IO) {
         val d = dao() ?: return@withContext
-        runCatching {
+        suspendRunCatching {
             val n = d.ocrDone(lib.accountId); val t = d.ocrWithText(lib.accountId); val ni = d.ocrNoImage(lib.accountId)
             withContext(Dispatchers.Main) { done = n; withText = t; noImage = ni; total = lib.imagesCount(); countsFor = lib.accountId }
         }
@@ -131,11 +131,11 @@ object OcrRunner {
             if (!enabled || ScanPolicy.paused && !manual) break
             // 1.7.21：Wi-Fi / 充电条件丢了就结束（以前每 20 秒醒来空等）；条件恢复时由 ScanWatch / 定时任务接着做
             if (!manual && !Analyzer.canScan(c)) { Diag.log("OCR", "conditions lost, stop for now"); break }
-            val rows = chunks[ci].map { p -> async { gate.withPermit { runCatching { one(src, p, acc) }.onFailure { Diag.log("OCR", "photo failed: ${it.javaClass.simpleName}") }.getOrNull() } } }.awaitAll()
+            val rows = chunks[ci].map { p -> async { gate.withPermit { suspendRunCatching { one(src, p, acc) }.onFailure { Diag.log("OCR", "photo failed: ${it.javaClass.simpleName}") }.getOrNull() } } }.awaitAll()
             chunks[ci].zip(rows).forEach { (p, r) -> if (r == null) { failedN++; book.fail(p.cloudPath) } else { addedN++; book.ok(p.cloudPath) } }
             book.save()
             val ok = rows.filterNotNull()
-            if (ok.isNotEmpty()) runCatching { d.putOcr(ok) }.onFailure { Diag.log("OCR", "db write failed: ${it.javaClass.simpleName}") }
+            if (ok.isNotEmpty()) suspendRunCatching { d.putOcr(ok) }.onFailure { Diag.log("OCR", "db write failed: ${it.javaClass.simpleName}") }
             val missed = rows.count { it == null }
             miss = if (ok.isEmpty()) miss + missed else 0
             val n = d.ocrDone(acc); val t = d.ocrWithText(acc); val ni = d.ocrNoImage(acc)
@@ -192,7 +192,7 @@ object OcrRunner {
         val terms = OcrText.terms(query)
         val pre = OcrText.prefilterTerm(terms) ?: return@withContext emptyList()
         val d = dao() ?: return@withContext emptyList()
-        val hits = runCatching { d.ocrCandidates(lib.accountId, OcrText.likePattern(pre)) }
+        val hits = suspendRunCatching { d.ocrCandidates(lib.accountId, OcrText.likePattern(pre)) }
             .onFailure { Diag.log("OCR", "search failed: ${it.javaClass.simpleName}") }.getOrDefault(emptyList())
             .filter { OcrText.matches(it.norm, terms) }.mapTo(HashSet()) { it.path }
         if (hits.isEmpty()) emptyList() else lib.photos.toList().filter { !it.isVideo && it.cloudPath in hits }

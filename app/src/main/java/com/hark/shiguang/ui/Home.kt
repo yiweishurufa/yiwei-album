@@ -168,8 +168,8 @@ fun HomeScreen() {
     // NAS connection: pick 内网/外网 and keep measuring latency while a 飞牛 source is shown
     LaunchedEffect(HomeState.source, NasAccounts.currentId) {
         if (HomeState.source != "fn" || NasAccounts.current == null) return@LaunchedEffect
-        runCatching { Endpoint.autoSelect() }
-        while (true) { delay(60_000); runCatching { Endpoint.ping() } }
+        suspendRunCatching { Endpoint.autoSelect() }
+        while (true) { delay(60_000); suspendRunCatching { Endpoint.ping() } }
     }
     LaunchedEffect(HomeState.switching) { if (HomeState.switching) { delay(550); HomeState.switching = false } }
     val wide = isWide()
@@ -609,7 +609,7 @@ private fun PhotosTab() {
     val (pc, vc) = tl.stats
     val sub = listOf(yt, if (filter == 2) (if (vc > 0) "${n(vc)} 个视频" else "") else if (pc > 0) "${n(pc)} 张照片" else "").filter { it.isNotEmpty() }.joinToString(" · ")
     // 1.7.24：断网时先显示上次的内容；变成离线时提示一次
-    fun retry() { scope.launch { runCatching { Endpoint.autoSelect() }; tl.refresh() } }
+    fun retry() { scope.launch { suspendRunCatching { Endpoint.autoSelect() }; tl.refresh() } }
     val ctx = LocalContext.current
     LaunchedEffect(tl, tl.offline) { if (tl.offline) toast(ctx, "连不上飞牛，先显示上次的内容") }
     // B7：飞牛照片页下拉刷新（重新拉时间线）
@@ -617,7 +617,7 @@ private fun PhotosTab() {
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         when {
             tl.photos.isEmpty() && tl.loading -> Column { TopSwitch(); SkeletonGrid(4, 20.dp) }
-            tl.photos.isEmpty() && tl.error != null -> Column { TopSwitch(); Box(Modifier.weight(1f)) { ErrorState(tl.error, onRetry = { scope.launch { runCatching { Endpoint.autoSelect() }; tl.refresh() } }) } }
+            tl.photos.isEmpty() && tl.error != null -> Column { TopSwitch(); Box(Modifier.weight(1f)) { ErrorState(tl.error, onRetry = { scope.launch { suspendRunCatching { Endpoint.autoSelect() }; tl.refresh() } }) } }
             tl.photos.isEmpty() && tl.done -> Column { TopSwitch(); Box(Modifier.weight(1f)) { StateMessage(LI.photos(), "还没有照片", "在飞牛相册里添加照片文件夹后，这里会自动出现。") } }
             level == Level.YEAR -> {
                 val cards = remember(tl.months, tl.photos.size) {
@@ -684,7 +684,7 @@ private fun DavPhotosTab() {
     val ptr = rememberPullToRefreshState()
     if (ptr.isRefreshing) {
         LaunchedEffect(ptr.isRefreshing) {
-            runCatching { lib.scan(reason = "下拉刷新", user = true) }
+            suspendRunCatching { lib.scan(reason = "下拉刷新", user = true) }
             ptr.endRefresh()
         }
     }

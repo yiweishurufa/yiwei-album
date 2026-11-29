@@ -1,5 +1,6 @@
 package com.hark.shiguang.data
 
+import com.hark.shiguang.suspendRunCatching
 import com.hark.shiguang.Diag
 import com.hark.shiguang.HashUtil
 import com.hark.shiguang.MediaFile
@@ -84,7 +85,7 @@ object FnTv {
             relayCookie()?.let { rb.header("Cookie", it) }
             if (text != null) rb.post(text.toRequestBody("application/json; charset=utf-8".toMediaType()))
             val (code, out) = FnClient.http.newCall(rb.build()).execute().use { it.code to it.body?.string().orEmpty() }
-            val j = runCatching { JSONObject(out) }.getOrNull()
+            val j = suspendRunCatching { JSONObject(out) }.getOrNull()
             val api = j?.optInt("code", 0) ?: 0
             if ((code == 401 || code == 403 || api == 401 || api == 403) && retry) {
                 Diag.log(TAG, "${path.substringAfter("/v1/").substringBefore('/')}: unauthorized, login again")
@@ -109,10 +110,10 @@ object FnTv {
         val rb = Request.Builder().url(base + path).header("Authx", authx(path, text)).header("User-Agent", UA)
             .post(text.toRequestBody("application/json; charset=utf-8".toMediaType()))
         relayCookie()?.let { rb.header("Cookie", it) }
-        val (code, out) = runCatching { FnClient.http.newCall(rb.build()).execute().use { it.code to it.body?.string().orEmpty() } }
+        val (code, out) = suspendRunCatching { FnClient.http.newCall(rb.build()).execute().use { it.code to it.body?.string().orEmpty() } }
             .getOrElse { throw FnTvUnavailable("连不上飞牛影视：${it.message ?: "网络错误"}") }
         if (code == 404) throw FnTvUnavailable("这台 NAS 没有安装或没有打开「飞牛影视」")
-        val j = runCatching { JSONObject(out) }.getOrNull()
+        val j = suspendRunCatching { JSONObject(out) }.getOrNull()
         val t = FnTvParse.token(j)
         if (t == null) {
             Diag.log(TAG, "login failed http=$code code=${j?.optInt("code")}")
@@ -180,10 +181,10 @@ object FnTv {
         val user = NasAccounts.current?.user.orEmpty()
         val body = JSONObject().put("media_guid", mediaGuid).put("ip", HashUtil.md5(user)).put("level", 1)
             .put("header", JSONObject().put("User-Agent", JSONArray().put(UA)))
-        val fromStream = runCatching { FnTvParse.tiersOf(call("/v/api/v1/stream", body = body)) }
+        val fromStream = suspendRunCatching { FnTvParse.tiersOf(call("/v/api/v1/stream", body = body)) }
             .onFailure { Diag.log(TAG, "stream failed: ${it.message}") }.getOrDefault(emptyList())
         if (fromStream.isNotEmpty()) return fromStream
-        return runCatching { FnTvParse.tiersOf(call("/v/api/v1/play/quality", body = JSONObject().put("media_guid", mediaGuid))) }
+        return suspendRunCatching { FnTvParse.tiersOf(call("/v/api/v1/play/quality", body = JSONObject().put("media_guid", mediaGuid))) }
             .onFailure { Diag.log(TAG, "play/quality failed: ${it.message}") }.getOrDefault(emptyList())
     }
 
@@ -208,7 +209,7 @@ object FnTv {
 
     /** Ends a transcode session (best effort: the server also times idle sessions out). */
     suspend fun quit(playLink: String) {
-        runCatching {
+        suspendRunCatching {
             call("/v/api/v1/media/p", body = JSONObject().put("req", "media.quit").put("reqid", "1234567890ABCDEF").put("playLink", playLink))
         }.onSuccess { Diag.log(TAG, "quit ok") }.onFailure { Diag.log(TAG, "quit failed: ${it.message}") }
     }

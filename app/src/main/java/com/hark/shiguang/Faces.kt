@@ -313,7 +313,7 @@ object Faces {
         val fl = lib(lib.accountId)
         Diag.log("FACES", "refresh ($reason): ${fl.faces.values.sumOf { it.size }} faces, ${fl.scanned.size} scanned, ${lib.photos.size} items, running=${jobs[lib.accountId]?.isActive == true}")
         fl.lastClusterSig = ""
-        scope.launch { runCatching { lib.ensure() }; clusterNow(fl, lib, reason, force = true); withContext(Dispatchers.Main) { start(c, lib, true) } }
+        scope.launch { suspendRunCatching { lib.ensure() }; clusterNow(fl, lib, reason, force = true); withContext(Dispatchers.Main) { start(c, lib, true) } }
     }
 
     private fun clusterSig(fl: FaceLib, lib: DavLib): String =
@@ -348,7 +348,7 @@ object Faces {
                 // 以前异常会让 running 一直为 true、界面静默；现在记下原因给界面显示
                 Diag.e("FACE", e); fl.error = "人脸识别出错：${e.message ?: e.javaClass.simpleName}"; fl.status = fl.error
             } finally {
-                runCatching { fl.save() }
+                runCatching { fl.save() }   // finally 里：同步收尾，取消时也要执行完
                 fl.running = false
                 jobs.remove(lib.accountId)
             }
@@ -364,7 +364,7 @@ object Faces {
         val todo = todoOf(lib, fl, book, manual, t0)
         fl.total = todo.size; fl.done = 0
         Diag.log("FACE", "start manual=$manual: ${lib.photos.size} items, ${fl.scanned.size} scanned, ${todo.size} to do, skipped $skippedByAi (AI: no face / scenery category)")
-        runCatching { model(c) }.onFailure {
+        suspendRunCatching { model(c) }.onFailure {
             fl.error = if (!modelPresent(c)) "人脸模型文件缺失（安装包不完整），请更新到最新版" else "人脸模型加载失败：${it.message ?: it.javaClass.simpleName}"
             fl.status = fl.error
             Diag.log("FACE", "model load failed: ${it.javaClass.simpleName}: ${it.message} (present=${modelPresent(c)})")
@@ -391,7 +391,7 @@ object Faces {
                 gate.acquire()
                 // B9: only a completed detection attempt marks the photo scanned. Download / decode
                 // failures go to failed (+failedAt) and are retried on the next start.
-                val n = try { runCatching { scanOne(c, s, p, fl) }.onFailure { e -> if (e is CancellationException) throw e; Diag.log("FACE", "photo failed: ${e.javaClass.simpleName}: ${e.message}") }.getOrDefault(-1) } finally { gate.release() }
+                val n = try { suspendRunCatching { scanOne(c, s, p, fl) }.onFailure { e -> if (e is CancellationException) throw e; Diag.log("FACE", "photo failed: ${e.javaClass.simpleName}: ${e.message}") }.getOrDefault(-1) } finally { gate.release() }
                 if (n >= 0) { fl.scanned.add(p.cloudPath); fl.failed.remove(p.cloudPath); book.ok(p.cloudPath) }
                 else { fl.failed[p.cloudPath] = System.currentTimeMillis(); book.fail(p.cloudPath) }
                 n

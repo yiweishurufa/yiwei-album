@@ -345,7 +345,7 @@ private fun PendingCard(lib: MovieLib, m: MovieItem, g: Tmdb.Hit, onOther: () ->
         }
         TextButton(onClick = {
             busy = true
-            Ops.launch { runCatching { lib.applyMatch(m, g) }.onSuccess { toast(ctx, "已确认「${g.title}」") }.onFailure { failToast(ctx, it, "失败") }; busy = false }
+            Ops.launch { suspendRunCatching { lib.applyMatch(m, g) }.onSuccess { toast(ctx, "已确认「${g.title}」") }.onFailure { failToast(ctx, it, "失败") }; busy = false }
         }, enabled = !busy) { Text(if (busy) "…" else "是它", color = C.Accent) }
         TextButton(onClick = onOther) { Text("不是", color = C.Sub) }
     }
@@ -365,7 +365,7 @@ private fun FixMatchDialog(lib: MovieLib, m: MovieItem, onDismiss: () -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     fun search() = scope.launch {
         busy = true; err = null
-        runCatching { withContext(Dispatchers.IO) { Tmdb.search(kind, q.trim(), year.toIntOrNull()) } }
+        suspendRunCatching { withContext(Dispatchers.IO) { Tmdb.search(kind, q.trim(), year.toIntOrNull()) } }
             .onSuccess { hits = it; if (it.isEmpty()) err = "没有结果，换个名字或去掉年份" }.onFailure { err = it.message }
         busy = false
     }
@@ -384,7 +384,7 @@ private fun FixMatchDialog(lib: MovieLib, m: MovieItem, onDismiss: () -> Unit) {
                 TextButton(onClick = {
                     onDismiss()
                     Ops.launch {
-                        runCatching { lib.rematch(m) }.onSuccess { n -> toast(ctx, when { n.matched -> "已识别为「${n.title}」"; n.pending -> "把握不大，已标为待确认"; else -> "没有识别出来，试试手动搜索" }) }
+                        suspendRunCatching { lib.rematch(m) }.onSuccess { n -> toast(ctx, when { n.matched -> "已识别为「${n.title}」"; n.pending -> "把握不大，已标为待确认"; else -> "没有识别出来，试试手动搜索" }) }
                             .onFailure { failToast(ctx, it, "识别失败") }
                     }
                 }, enabled = !busy) { Text("自动重新识别", color = C.Sub) }
@@ -395,7 +395,7 @@ private fun FixMatchDialog(lib: MovieLib, m: MovieItem, onDismiss: () -> Unit) {
                 items(hits.orEmpty(), key = { it.kind + it.id }) { h ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
                         onDismiss()
-                        Ops.launch { runCatching { lib.applyMatch(m, h) }.onSuccess { toast(ctx, "已匹配「${h.title}」") }.onFailure { failToast(ctx, it, "匹配失败") } }
+                        Ops.launch { suspendRunCatching { lib.applyMatch(m, h) }.onSuccess { toast(ctx, "已匹配「${h.title}」") }.onFailure { failToast(ctx, it, "匹配失败") } }
                     }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(44.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(5.dp)).background(C.Surface2)) { posterModel(Tmdb.image(h.poster, "w92"))?.let { NetImage(it, Modifier.fillMaxSize()) } }
                         Column(Modifier.padding(start = 10.dp)) {
@@ -480,7 +480,7 @@ internal fun FolderPicker(fs: MovieFs, kind: String, onDismiss: () -> Unit, fmOn
     var err by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(path) {
         dirs = null; err = null
-        runCatching { withContext(Dispatchers.IO) { fs.list(path).filter { it.isDir && !it.name.startsWith(".") && !(fmOnly && path.isEmpty() && !it.path.startsWith("fm:")) } } }
+        suspendRunCatching { withContext(Dispatchers.IO) { fs.list(path).filter { it.isDir && !it.name.startsWith(".") && !(fmOnly && path.isEmpty() && !it.path.startsWith("fm:")) } } }
             .onSuccess { dirs = it.sortedBy { d -> d.name.lowercase() } }.onFailure { err = it.message; dirs = emptyList() }
     }
     androidx.activity.compose.BackHandler { if (stack.size > 1) stack = stack.dropLast(1) else onDismiss() }

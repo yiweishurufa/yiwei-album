@@ -107,7 +107,7 @@ class BackupJob : JobService() {
         if (!Store.backupOn) return false
         job = scope.launch {
             // B23: reschedule only on a real failure (throw, or any file failed) — not on a partial queue.
-            val r = runCatching { BackupRunner.run(applicationContext, false) }.getOrNull()
+            val r = suspendRunCatching { BackupRunner.run(applicationContext, false) }.getOrNull()
             jobFinished(params, r == null || r.failures.isNotEmpty())
         }
         return true

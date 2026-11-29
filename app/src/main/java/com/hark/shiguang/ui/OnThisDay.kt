@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import com.hark.shiguang.suspendRunCatching
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -67,7 +68,7 @@ object OnThisDay {
         if (tl.days.isEmpty()) return emptyList()
         val out = days.sortedByDescending { it.year }.take(12).mapNotNull { d ->
             val day = "%04d:%02d:%02d".format(d.year, d.month, d.day)
-            val l = runCatching { Repo.photos("$day 00:00:00", "$day 23:59:59", 0, 80).first }.getOrDefault(emptyList()).filter { !it.isVideo }
+            val l = suspendRunCatching { Repo.photos("$day 00:00:00", "$day 23:59:59", 0, 80).first }.getOrDefault(emptyList()).filter { !it.isVideo }
             if (l.isEmpty()) null else MemoryGroup(today.year - d.year, d.year, l.sortedBy { it.time })
         }
         fnCache[ck] = out

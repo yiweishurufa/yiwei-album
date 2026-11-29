@@ -55,13 +55,13 @@ class MovieLib(val sourceKey: String) {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
             loadFixes()
-            val d = runCatching { JSONObject(File(dir, "config.json").readText()).optJSONArray("dirs")?.objs().orEmpty().map { MovieDir(it.optString("path"), it.optString("name"), it.optString("kind", "auto")) } }.getOrNull()
-            val l = runCatching { JSONArray(File(dir, "library.json").readText()).objs().map(MovieItem::of).distinctBy { it.id } }.getOrDefault(emptyList())
-            runCatching {
+            val d = suspendRunCatching { JSONObject(File(dir, "config.json").readText()).optJSONArray("dirs")?.objs().orEmpty().map { MovieDir(it.optString("path"), it.optString("name"), it.optString("kind", "auto")) } }.getOrNull()
+            val l = suspendRunCatching { JSONArray(File(dir, "library.json").readText()).objs().map(MovieItem::of).distinctBy { it.id } }.getOrDefault(emptyList())
+            suspendRunCatching {
                 val o = JSONObject(File(dir, "progress.json").readText())
                 o.keys().forEach { k -> o.optJSONObject(k)?.let { progress.putIfAbsent(k, Progress(it.optLong("p"), it.optLong("d"), it.optLong("t"))) } }
             }
-            runCatching {
+            suspendRunCatching {
                 val o = JSONObject(File(dir, "shows.json").readText())
                 o.keys().forEach { k -> o.optString(k).takeIf { it.isNotEmpty() }?.let { lastEp.putIfAbsent(k, it) } }
             }
@@ -271,7 +271,7 @@ class MovieLib(val sourceKey: String) {
                 level.forEach { d ->
                     launch {
                         gate.withPermit {
-                            val l = runCatching { fs.list(d) }.getOrElse { if (d == root) throw it else emptyList() }
+                            val l = suspendRunCatching { fs.list(d) }.getOrElse { if (d == root) throw it else emptyList() }
                             val files = l.filter { !it.isDir }
                             byDir[d] = files
                             // 1.0.3 #4: 音乐 folders belong to the music library, not to 影视

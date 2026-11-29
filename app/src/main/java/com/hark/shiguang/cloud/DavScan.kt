@@ -1,5 +1,6 @@
 package com.hark.shiguang.cloud
 
+import com.hark.shiguang.suspendRunCatching
 import com.hark.shiguang.Diag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -168,7 +169,7 @@ suspend fun WebDavSource.scanIncremental(
                     sem.acquire()
                     try {
                         if (emitted.get() >= maxItems) return@launch
-                        val items = runCatching { listBlocking(dir) }.getOrNull()
+                        val items = suspendRunCatching { listBlocking(dir) }.getOrNull()
                         if (items == null) {
                             // B13: listing failed — keep the old media, walk the old sub folders (tags unknown),
                             // and mark the branch unknown so the caller keeps the old index/cache for it.
