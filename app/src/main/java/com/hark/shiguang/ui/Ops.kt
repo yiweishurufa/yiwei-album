@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.toBitmap
 import com.hark.shiguang.App
 import com.hark.shiguang.Diag
 import com.hark.shiguang.ImageAuth
@@ -280,7 +281,11 @@ object Ops {
                         // 1.7.30：没有中图时会退到原图——几十兆像素的原图整张解码进内存会 OOM，限制到 2560 像素（够聊天里看）
                         .size(2560).build()
                     val r = coil.Coil.imageLoader(ctx).execute(req)
-                    val bmp = ((r as? coil.request.SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                    // 1.7.49（审计 P2-10）：GIF / 动图时 Coil 给的是 AnimatedImageDrawable 而不是 BitmapDrawable，以前报「图片还没加载出来」。
+                    // 其它 Drawable 画成位图（取第一帧）。
+                    val d = (r as? coil.request.SuccessResult)?.drawable ?: error("图片还没加载出来")
+                    val bmp = (d as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                        ?: d.takeIf { it.intrinsicWidth > 0 && it.intrinsicHeight > 0 }?.toBitmap(config = android.graphics.Bitmap.Config.ARGB_8888)
                         ?: error("图片还没加载出来")
                     val dir = File(ctx.cacheDir, "clip").apply { deleteRecursively(); mkdirs() }
                     val base = p.fileName.substringBeforeLast('.').ifEmpty { "${p.id}" }.replace('/', '_')
