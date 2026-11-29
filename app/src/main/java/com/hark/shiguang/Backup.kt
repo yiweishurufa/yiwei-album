@@ -38,6 +38,16 @@ object BackupRunner {
     private val lock = Mutex()
     var lastResult: String = ""
 
+    /**
+     * 1.7.49（审计 P1-3）：已经交给传输队列 / 正在上传、还没结束的照片（content uri）。
+     * 以前「立即备份」只在入队阶段持锁，待传清单的条目要等上传完成才移除：入队后再点一次、或后台备份任务
+     * 在队列还没跑完时触发，同一张照片会再入队 / 再上传一次（流量翻倍、飞牛上出现重名副本）。现在跳过这些。
+     */
+    private val inFlight: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** 排除已在途的照片（单测）。 */
+    internal fun <T> skipInFlight(items: List<T>, inFlight: Set<String>, key: (T) -> String): List<T> = items.filter { key(it) !in inFlight }
+
     /** B23: enqueued (viaQueue — still in the transfer queue) vs actually uploaded are reported separately. */
     data class Result(val enqueued: Int, val completed: Int, val failures: List<String>)
 
@@ -66,25 +76,32 @@ object BackupRunner {
         val (order, cursor) = BackupLedger.plan(since,
             retry.map { BackupLedger.Entry(it.uri.toString(), it.taken) }, fresh.map { BackupLedger.Entry(it.uri.toString(), it.taken) })
         val byUri = (retry + fresh).associateBy { it.uri.toString() }
-        val items = order.mapNotNull { byUri[it.uri] }
+        val all = order.mapNotNull { byUri[it.uri] }
+        val items = skipInFlight(all, inFlight) { it.uri.toString() }
+        if (items.size < all.size) Diag.log("BACKUP", "skip ${all.size - items.size} already queued / uploading")
         BackupLedger.addAll(dir, fresh.map { BackupLedger.Entry(it.uri.toString(), it.taken) })
         Store.backupSince = cursor
         Diag.log("BACKUP", "found ${fresh.size} new since $since, retry ${retry.size}, cursor -> $cursor")
         var enqueued = 0; var completed = 0; val failures = ArrayList<String>()
         for (m in items) {
             val key = m.uri.toString()
+            inFlight.add(key)
             val work: suspend ((Float) -> Unit) -> Unit = { progress ->
-                NasX.upload(m.name, m.size, m.mime.ifEmpty { "application/octet-stream" },
-                    { c.contentResolver.openInputStream(m.uri) ?: throw Exception("无法读取 ${m.name}") },
-                    lastModifiedMs = m.taken * 1000,
-                    onProgress = { s, t -> if (t > 0) progress(s.toFloat() / t) })
-                BackupLedger.remove(dir, listOf(key))
+                inFlight.add(key)   // 传输页「重试」再跑一次时也算在途
+                try {
+                    NasX.upload(m.name, m.size, m.mime.ifEmpty { "application/octet-stream" },
+                        { c.contentResolver.openInputStream(m.uri) ?: throw Exception("无法读取 ${m.name}") },
+                        lastModifiedMs = m.taken * 1000,
+                        onProgress = { s, t -> if (t > 0) progress(s.toFloat() / t) })
+                    BackupLedger.remove(dir, listOf(key))
+                } finally { inFlight.remove(key) }
             }
             if (viaQueue) {
                 suspendRunCatching { Transfers.enqueue(m.name, true, "NAS 备份", work) }
                     .onSuccess { enqueued++ }
-                    .onFailure { e -> Diag.e("BACKUP", e); failures += "${m.name}：${e.message}" }
+                    .onFailure { e -> inFlight.remove(key); Diag.e("BACKUP", e); failures += "${m.name}：${e.message}" }
             } else {
+                // work 自己在 finally 里移出 inFlight（取消时也会）
                 suspendRunCatching { work {} }
                     .onSuccess { completed++ }
                     .onFailure { e -> Diag.e("BACKUP", e); failures += "${m.name}：${e.message}" }
