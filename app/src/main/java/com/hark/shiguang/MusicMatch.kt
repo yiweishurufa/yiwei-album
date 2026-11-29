@@ -147,7 +147,13 @@ object MusicMatch {
     enum class CoverUse { ALBUM, TRACK, NONE }
 
     fun coverUse(q: Query, s: Scored): CoverUse {
-        if (s.cand.cover.isNullOrBlank() || !s.artistMatch) return CoverUse.NONE
+        if (s.cand.cover.isNullOrBlank()) return CoverUse.NONE
+        // 1.7.43：文件里没有歌手（未知艺术家 / 只有歌名）时以前永远拿不到封面。歌名完全一致且时长差 ≤2 秒（= bestForMeta 的门槛，
+        // 基本就是同一个录音）时只给这一首用；本地是一张有名字的真专辑时仍不用，免得整张专辑配错图。
+        if (knownArtists(q).isEmpty())
+            return if (s.titleExact && s.durationDiffMs in 0..2000 && (q.album.isBlank() || MusicName.looksCompilation(q.album) ||
+                    (s.cand.album.isNotBlank() && core(q.album) == core(s.cand.album)))) CoverUse.TRACK else CoverUse.NONE
+        if (!s.artistMatch) return CoverUse.NONE
         if (q.album.isNotBlank() && s.cand.album.isNotBlank() && core(q.album) == core(s.cand.album)) return CoverUse.ALBUM
         return if (MusicName.looksCompilation(q.album)) CoverUse.TRACK else CoverUse.NONE
     }

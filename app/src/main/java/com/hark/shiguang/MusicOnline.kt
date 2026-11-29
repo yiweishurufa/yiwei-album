@@ -71,7 +71,25 @@ object MusicOnline {
         }
     }
 
+    /**
+     * 1.7.43：正文不是 JSON（反爬验证页、运营商劫持页、空正文）时当作联网失败抛出——以前 runCatching 得到 null，
+     * 被当成「查过、没有结果」记下，之后再也不查。
+     */
+    internal fun json(body: String, src: String): JSONObject = try { JSONObject(body) } catch (e: org.json.JSONException) {
+        throw IOException("$src 返回的不是数据（${body.trim().take(30).ifEmpty { "空" }}）")
+    }
+
     private fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+    /**
+     * 1.7.43：接口返回 HTTP 200、正文却是错误码（网易云反爬 -460「网络太拥挤」/ 405「操作频繁」、QQ 音乐非 0）时当作联网失败抛出
+     * （按退避稍后再试、界面显示原因），不再当成「搜过了、没有结果」——以前这样会把整个曲库记成已查，之后再也不查。
+     */
+    internal fun apiCheck(j: JSONObject, src: String, key: String, ok: Int) {
+        if (!j.has(key)) return
+        val c = j.optInt(key, ok)
+        if (c != ok) throw IOException("$src 返回错误 $c" + (j.optString("message").ifEmpty { j.optString("msg") }.takeIf { it.isNotBlank() }?.let { "：${it.take(40)}" } ?: ""))
+    }
 
     // ------------------------------------------------------------------ sources
 
@@ -80,7 +98,7 @@ object MusicOnline {
         val url = "https://music.163.com/api/cloudsearch/pc".toHttpUrl().newBuilder().addQueryParameter("s", q).addQueryParameter("type", "1")
             .addQueryParameter("limit", "$limit").addQueryParameter("offset", "0").build().toString()
         val body = get(url, "https://music.163.com/") ?: return emptyList()
-        val songs = runCatching { JSONObject(body).optJSONObject("result")?.optJSONArray("songs") }.getOrNull()
+        val songs = json(body, "网易云").let { apiCheck(it, "网易云", "code", 200); it.optJSONObject("result")?.optJSONArray("songs") }
         return songs.objs().map { s ->
             val al = s.optJSONObject("al")
             val year = s.optLong("publishTime").takeIf { it > 0 }?.let { java.util.Calendar.getInstance().apply { timeInMillis = it }.get(java.util.Calendar.YEAR) } ?: 0
@@ -95,7 +113,7 @@ object MusicOnline {
         val url = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp".toHttpUrl().newBuilder().addQueryParameter("w", q).addQueryParameter("format", "json")
             .addQueryParameter("n", "$limit").addQueryParameter("p", "1").addQueryParameter("cr", "1").build().toString()
         val body = get(url, "https://y.qq.com/") ?: return emptyList()
-        val list = runCatching { JSONObject(body).optJSONObject("data")?.optJSONObject("song")?.optJSONArray("list") }.getOrNull()
+        val list = json(body, "QQ 音乐").let { apiCheck(it, "QQ 音乐", "code", 0); it.optJSONObject("data")?.optJSONObject("song")?.optJSONArray("list") }
         return list.objs().map { s ->
             val amid = s.optString("albummid").takeIf { it.isNotBlank() }
             MusicMatch.Cand("qq", s.optString("songmid"), s.optString("songname"), s.optJSONArray("singer").objs().map { it.optString("name") }.filter { it.isNotBlank() },
@@ -149,7 +167,7 @@ object MusicOnline {
         val url = "https://music.163.com/api/cloudsearch/pc".toHttpUrl().newBuilder().addQueryParameter("s", name).addQueryParameter("type", "100")
             .addQueryParameter("limit", "10").addQueryParameter("offset", "0").build().toString()
         val body = get(url, "https://music.163.com/") ?: return null
-        val l = runCatching { JSONObject(body).optJSONObject("result")?.optJSONArray("artists") }.getOrNull().objs()
+        val l = json(body, "网易云").let { apiCheck(it, "网易云", "code", 200); it.optJSONObject("result")?.optJSONArray("artists") }.objs()
         val marks = name.filter { !it.isLetterOrDigit() && !it.isWhitespace() }
         val a = l.firstOrNull { MusicName.normalizeWidth(it.optString("name")).equals(name, ignoreCase = true) }
             ?: l.firstOrNull { c -> val n = c.optString("name"); MusicName.key(n) == MusicName.key(name) && marks.all { it in n } } ?: return null
@@ -166,28 +184,39 @@ object MusicOnline {
      * 候选：先「歌名 歌手」在网易云、QQ 音乐各搜一次，补信息用的已经找到就停；否则再只用歌名各搜一次（翻唱 / 歌手名写法不同）。
      * 所有来源都出网络错误时抛出（退避重试）；有来源正常回答（哪怕没结果）就算查过了。
      */
-    private fun candidates(q: MusicMatch.Query, forLyrics: Boolean): List<MusicMatch.Cand> {
-        if (q.title.isBlank()) return emptyList()
+    private fun candidates(q: MusicMatch.Query, forLyrics: Boolean, trace: StringBuilder? = null): List<MusicMatch.Cand> {
+        if (q.title.isBlank()) { trace?.append(" 歌名为空，不查"); return emptyList() }
         val artist = q.artists.firstOrNull { it.isNotBlank() && it != "未知歌手" }.orEmpty()
         val out = ArrayList<MusicMatch.Cand>()
         var answered = 0; var lastErr: IOException? = null
-        fun run(f: () -> List<MusicMatch.Cand>) { try { out.addAll(f()); answered++ } catch (e: IOException) { lastErr = e } }
+        fun run(src: String, term: String, f: () -> List<MusicMatch.Cand>) {
+            try { val l = f(); out.addAll(l); answered++; trace?.append(" $src「$term」${l.size} 条") }
+            catch (e: IOException) { lastErr = e; trace?.append(" $src「$term」失败（${e.javaClass.simpleName}: ${e.message?.take(60)}）") }
+        }
         fun enough() = if (forLyrics) MusicMatch.bestForLyrics(q, out)?.artistMatch == true else MusicMatch.bestForMeta(q, out) != null
-        val withArtist = listOf(q.title, artist).filter { it.isNotBlank() }.joinToString(" ")
-        run { searchNetease(withArtist) }
-        if (!enough()) run { searchQq(withArtist) }
-        if (!enough() && artist.isNotBlank()) { run { searchQq(q.title) }; if (!enough()) run { searchNetease(q.title) } }
+        val withArtist = searchTerm(q.title, artist)
+        run("网易云", withArtist) { searchNetease(withArtist) }
+        if (!enough()) run("QQ", withArtist) { searchQq(withArtist) }
+        if (!enough() && artist.isNotBlank()) { run("QQ", q.title) { searchQq(q.title) }; if (!enough()) run("网易云", q.title) { searchNetease(q.title) } }
         if (answered == 0) throw lastErr ?: IOException("no source answered")
         return out
     }
 
+    /** 搜索词：清洗后的歌名 + 第一位已知歌手（单测）。 */
+    internal fun searchTerm(title: String, artist: String): String = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+
     /** 补 [t] 缺的专辑 / 歌手 / 年份 / 封面。[albumArt]：专辑 → 已存封面；[urlArt]：封面地址 → 已存文件；[artistArt]：歌手 → 照片文件（"" = 没有）。 */
-    fun complete(lib: MusicLib, t: Track, albumArt: MutableMap<String, String>, urlArt: MutableMap<String, String> = HashMap(), artistArt: MutableMap<String, String> = HashMap()): Track {
+    fun complete(lib: MusicLib, t: Track, albumArt: MutableMap<String, String>, urlArt: MutableMap<String, String> = HashMap(), artistArt: MutableMap<String, String> = HashMap(),
+                 trace: StringBuilder? = null): Track {
         var n = t
         val cached = albumArt[t.albumKey]
-        if (t.tagged && t.album.isNotBlank() && t.artPath == null && cached != null && t.artist.isNotBlank()) return n.copy(artPath = cached.ifEmpty { null })
+        if (t.tagged && t.album.isNotBlank() && t.artPath == null && cached != null && t.artist.isNotBlank()) { trace?.append(" 同专辑已配封面，直接共用"); return n.copy(artPath = cached.ifEmpty { null }) }
         val q = queryOf(t)
-        val hit = MusicMatch.bestForMeta(q, candidates(q, forLyrics = false))
+        val cands = candidates(q, forLyrics = false, trace)
+        val hit = MusicMatch.bestForMeta(q, cands)
+        if (hit == null) trace?.append(" → 未命中" + (cands.mapNotNull { MusicMatch.score(q, it) }.maxByOrNull { it.score }
+            ?.let { "（最接近：${it.cand.source}「${it.cand.title}」${it.cand.artists.joinToString("/")}，分 ${"%.2f".format(it.score)}，歌手${if (it.artistMatch) "对上" else "没对上"}）" } ?: "（没有歌名对得上的候选）"))
+        else trace?.append(" → 命中 ${hit.cand.source}「${hit.cand.title}」${hit.cand.artists.joinToString("/")}，分 ${"%.2f".format(hit.score)}，封面 ${MusicMatch.coverUse(q, hit)}")
         if (hit != null) {
             val c = hit.cand
             if (n.artist.isBlank() && n.parsedArtist.isBlank()) n = n.copy(artist = c.artists.joinToString("/"))
@@ -213,6 +242,7 @@ object MusicOnline {
             if (who.isNotBlank() && !MusicArtist.isUnknown(who)) {
                 val f = artistArt[who] ?: (artistPhoto(who)?.let { save(lib, it, urlArt) } ?: "").also { artistArt[who] = it }
                 if (f.isNotEmpty()) n = n.copy(artPath = f)
+                trace?.append(if (f.isNotEmpty()) "；用歌手「$who」的照片作封面" else "；歌手「$who」也没有照片")
             }
         }
         return n
