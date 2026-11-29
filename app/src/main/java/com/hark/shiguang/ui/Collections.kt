@@ -193,12 +193,9 @@ private fun PeopleRow() {
     // 1.7.41：本机合并 / 隐藏 / 置顶都套用（FnPersons.shown），大圆头像，未命名「添加名字」，长按同一套菜单
     val ps = FnPersons.shown(all)
     var menu by remember { mutableStateOf<Person?>(null) }
-    var naming by remember { mutableStateOf<Person?>(null) }
     menu?.let { p -> FnPersonMenu(p, onDismiss = { menu = null }) }
-    naming?.let { p ->
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { naming = null }) { v -> naming = null; FnPersons.rename(ctx, p, v) }
-    }
+    // 1.7.48：命名框放到首页层（HomeState.renamePerson），不再放在这一栏里——这一栏在合集页的懒加载列表里，
+    // 键盘弹出把它挤出屏幕时整栏被回收，正在输入的命名框跟着消失。
     // 1.7.39：失败时显示原因 + 重试（以前失败被当成「没有人物」）
     val err = if (all.isNullOrEmpty()) HomeState.personsError else null
     // 1.7.42：显示什么统一由 PersonsLoad.view 决定，骨架最多 20 秒
@@ -213,7 +210,7 @@ private fun PeopleRow() {
     LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         if (ps.isNullOrEmpty()) items(4) { PersonAvatarSkeleton() }
         else itemsIndexed(ps, key = { _, p -> p.id }) { i, p ->
-            PersonAvatar(p.name, FnPersons.image(p), pinned = FnPersons.pinned(p), index = i, onName = { naming = p }, onLong = { menu = p }) { openPerson(p) }
+            PersonAvatar(p.name, FnPersons.image(p), pinned = FnPersons.pinned(p), index = i, onName = { HomeState.renamePerson = p }, onLong = { menu = p }) { openPerson(p) }
         }
     }
 }

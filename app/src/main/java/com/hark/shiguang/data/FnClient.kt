@@ -470,23 +470,6 @@ object Repo {
         return res.photos to false
     }
 
-    /** Rename a person. Endpoint not documented: tries the likely shapes and reports the last error. */
-    suspend fun renamePerson(personId: Int, name: String) {
-        val tries: List<Pair<String, JSONObject>> = listOf(
-            "/api/v1/ai-person/update" to JSONObject().put("id", personId).put("name", name),
-            "/api/v1/ai-person/rename" to JSONObject().put("id", personId).put("name", name),
-            "/api/v1/ai-person/update" to JSONObject().put("person_id", personId).put("name", name),
-            "/api/v1/ai-person/name" to JSONObject().put("id", personId).put("name", name),
-        )
-        var last: Throwable? = null
-        for ((path, body) in tries) {
-            val r = suspendRunCatching { FnClient.post(path, body) }
-            if (r.isSuccess) return
-            last = r.exceptionOrNull()
-        }
-        throw Exception("飞牛暂不接受改名：" + (last?.message ?: "未知错误"))
-    }
-
     suspend fun places(): List<Place> = FnClient.get("/api/v1/explore/geos", mapOf("offset" to 0, "limit" to -1)).list().map {
         Place(it.optString("country"), it.optString("city"), it.optInt("itemCount"), FnClient.abs(it.optString("posterUrl").takeIf { s -> s != "null" }))
     }

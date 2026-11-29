@@ -85,6 +85,11 @@ data class FnPersonEditsData(
     val into: Map<Int, Int> = emptyMap(),
     val removed: Map<Int, Set<Int>> = emptyMap(),
     val cover: Map<Int, String> = emptyMap(),
+    /**
+     * 1.7.48：本机名字，人物（根）→ 名字（可选键 "n"，旧数据没有也照常读）。飞牛的改名接口没有公开文档，
+     * 以前猜 4 种写法去试用户的 NAS（从没确认过能用）；现在和合并 / 封面一样只存本机，盖过飞牛给的名字。
+     */
+    val names: Map<Int, String> = emptyMap(),
 ) {
     /** 顺着合并关系找到最终的人物；遇到环（不该出现，防坏数据）就当没合并。 */
     fun root(id: Int): Int {
@@ -114,7 +119,9 @@ data class FnPersonEditsData(
         if (moved.isNotEmpty()) rm[r] = rm[r].orEmpty() + moved
         val cv = cover.toMutableMap()
         cv.remove(f)?.let { if (r !in cv) cv[r] = it }
-        return FnPersonEditsData(m, rm, cv)
+        val nm = names.toMutableMap()
+        nm.remove(f)?.let { if (r !in nm) nm[r] = it }
+        return FnPersonEditsData(m, rm, cv, nm)
     }
 
     /** 取消 [root] 这一组的全部合并（各人物回到自己）。 */
@@ -127,29 +134,38 @@ data class FnPersonEditsData(
 
     fun withCover(root: Int, ref: String?): FnPersonEditsData = copy(cover = if (ref.isNullOrEmpty()) cover - root else cover + (root to ref))
 
+    /** 1.7.48 本机命名；空白 = 清掉本机名字（回到飞牛给的名字）。名字没变返回 null。 */
+    fun withName(root: Int, name: String): FnPersonEditsData? {
+        val n = name.trim()
+        if (names[root].orEmpty() == n) return null
+        return copy(names = if (n.isEmpty()) names - root else names + (root to n))
+    }
+
     /**
      * 套用到飞牛的人物列表：每组只留一位代表（根在列表里就是根，否则张数最多的那位），
-     * 张数 = 组内相加 − 移出的张数，名字 = 根的名字（根没名字时用组里第一个有名字的）。
+     * 张数 = 组内相加 − 移出的张数，名字 = 本机名字（1.7.48）> 根的名字 > 组里第一个有名字的。
      */
     fun apply(persons: List<Person>): List<Person> {
-        if (into.isEmpty() && removed.isEmpty()) return persons
+        if (into.isEmpty() && removed.isEmpty() && names.isEmpty()) return persons
         val groups = LinkedHashMap<Int, MutableList<Person>>()
         persons.forEach { groups.getOrPut(root(it.id)) { mutableListOf() }.add(it) }
         return groups.map { (r, ms) ->
             val rep = ms.firstOrNull { it.id == r } ?: ms.maxBy { it.count }
-            val name = rep.name.ifEmpty { ms.firstOrNull { it.name.isNotEmpty() }?.name.orEmpty() }
+            val name = names[r] ?: rep.name.ifEmpty { ms.firstOrNull { it.name.isNotEmpty() }?.name.orEmpty() }
             val count = (ms.sumOf { it.count } - removedOf(r).size).coerceAtLeast(0)
             rep.copy(name = name, count = count)
         }
     }
 
-    val isEmpty: Boolean get() = into.isEmpty() && removed.isEmpty() && cover.isEmpty()
+    val isEmpty: Boolean get() = into.isEmpty() && removed.isEmpty() && cover.isEmpty() && names.isEmpty()
 
     fun encode(): String {
         val m = JSONObject(); into.forEach { (k, v) -> m.put(k.toString(), v) }
         val x = JSONObject(); removed.forEach { (k, v) -> if (v.isNotEmpty()) x.put(k.toString(), JSONArray(v.sorted())) }
         val c = JSONObject(); cover.forEach { (k, v) -> c.put(k.toString(), v) }
-        return JSONObject().put("m", m).put("x", x).put("c", c).toString()
+        return JSONObject().put("m", m).put("x", x).put("c", c).apply {
+            if (names.isNotEmpty()) put("n", JSONObject().also { n -> names.forEach { (k, v) -> n.put(k.toString(), v) } })
+        }.toString()
     }
 
     companion object {
@@ -169,7 +185,9 @@ data class FnPersonEditsData(
             }
             val c = HashMap<Int, String>()
             o.optJSONObject("c")?.let { j -> j.keys().forEach { k -> k.toIntOrNull()?.let { c[it] = j.optString(k) } } }
-            FnPersonEditsData(m, x, c)
+            val n = HashMap<Int, String>()
+            o.optJSONObject("n")?.let { j -> j.keys().forEach { k -> k.toIntOrNull()?.let { id -> j.optString(k).trim().takeIf { it.isNotEmpty() }?.let { n[id] = it } } } }
+            FnPersonEditsData(m, x, c, n)
         }.getOrDefault(FnPersonEditsData())
     }
 }

@@ -120,7 +120,7 @@ private fun FnAllPersons() {
     }
     PersonsGridPage(items, view, err, onRetry = { FnPersons.request("全部人物·重试", force = true) },
         hiddenCount = hidden.size, onHidden = { Nav.push(Route.X(ExtScreen.FnHiddenPersons)) },
-        emptyText = FN_NO_PERSONS, note = "合并、移出照片、换封面只在本机生效；名字会同步到飞牛。",
+        emptyText = FN_NO_PERSONS, note = "命名、合并、移出照片、换封面都只在本机生效，不改飞牛上的数据。",
         banner = banner, slow = waited >= PersonsLoad.SLOW_MS)
     menu?.let { p -> FnPersonMenu(p, onDismiss = { menu = null }) }
     naming?.let { p ->
@@ -261,7 +261,7 @@ private fun PersonCell(it: PItem) {
 
 // ============================================================ 人物操作菜单
 
-/** 飞牛人物长按菜单（发现页 / 合集页 / 全部人物页）。命名走飞牛；置顶、合并、隐藏在本机。 */
+/** 飞牛人物长按菜单（发现页 / 合集页 / 全部人物页）。命名（1.7.48 起）、置顶、合并、隐藏都在本机。 */
 @Composable
 internal fun FnPersonMenu(p: Person, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
@@ -388,7 +388,7 @@ internal fun FnPersonScreen(id: Int) {
     var merging by remember { mutableStateOf(false) }
     val hidden = p != null && FnPersonHide.has(p.id)
     val pinned = p != null && FnPersons.pinned(p)
-    val local = members.size > 1 || removed.isNotEmpty() || edits.cover.containsKey(root)
+    val local = members.size > 1 || removed.isNotEmpty() || edits.cover.containsKey(root) || edits.names.containsKey(root)
     DisposableEffect(p?.id) {
         val cur = p
         SelExtra.actions = if (cur == null) emptyList() else listOf(
@@ -411,7 +411,7 @@ internal fun FnPersonScreen(id: Int) {
         Box(Modifier.fillMaxSize().glassSource(backdrop)) {
             val header: @Composable () -> Unit = {
                 if (p != null) PersonHero(FnPersons.image(p), p.name, "${fmtN(p.count)} 张" + if (hidden) " · 已隐藏" else "", pinned,
-                    note = if (local) "合并、移出、封面只在本机生效" + (if (members.size > 1) " · 已合并 ${members.size} 位" else "") else "") { naming = true }
+                    note = if (local) "命名、合并、移出、封面只在本机生效" + (if (members.size > 1) " · 已合并 ${members.size} 位" else "") else "") { naming = true }
             }
             when {
                 all == null && HomeState.personsError != null -> ErrorState(HomeState.personsError, onRetry = { FnPersons.request("重试", force = true) })

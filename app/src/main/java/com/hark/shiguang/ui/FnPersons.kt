@@ -233,13 +233,17 @@ internal object FnPersons {
         }
     }
 
-    /** 改名走飞牛（接口未公开，Repo.renamePerson 依次试几种写法，失败如实提示）。成功后重拉列表。 */
+    /**
+     * 1.7.48 本机命名（和合并 / 封面一样存在 [FnPersonEdits]，给「撤销」）。以前猜 4 种飞牛写接口挨个试（从没在真机上确认过，
+     * 失败就提示「改名失败」），成功后还要整份重拉人物列表；现在不再往 NAS 写，立刻生效、断网也能命名。
+     */
     fun rename(ctx: android.content.Context, p: Person, name: String) {
-        Ops.launch {
-            suspendRunCatching { Repo.renamePerson(p.id, name.trim()) }
-                .onSuccess { toast(ctx, if (name.isBlank()) "已清除名字" else "已命名"); request("改名后", force = true) }
-                .onFailure { failToast(ctx, it, "改名失败") }
-        }
+        val root = FnPersonEdits.data().root(p.id)
+        val n = name.trim()
+        val old = FnPersonEdits.update { it.withName(root, n) }
+        if (old == null) { toast(ctx, "名字没有变化"); return }
+        Diag.log("FACES", "fn rename $root (local, ${n.length} chars)")
+        toastUndo(ctx, if (n.isEmpty()) "已清除名字（仅本机）" else "已命名为「$n」（仅本机）") { FnPersonEdits.set(old) }
     }
 
     /** 本机合并 [from] → [into]，给「撤销」。 */
