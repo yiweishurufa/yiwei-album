@@ -84,7 +84,7 @@ fun EditScreen(p: Photo) {
                     saving = false
                 }
             }.padding(horizontal = Space.l, vertical = 10.dp), contentAlignment = Alignment.Center) {
-                if (saving) CircularProgressIndicator(Modifier.size(18.dp), color = C.OnAccent, strokeWidth = 2.dp)
+                if (saving) AppSpinner(Modifier.size(18.dp), color = C.OnAccent, strokeWidth = 2.dp)
                 else Text("另存", color = C.OnAccent, style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -92,7 +92,7 @@ fun EditScreen(p: Photo) {
             val bmp = rotated
             when {
                 err != null -> Text(err.orEmpty(), color = Color.White)
-                bmp == null -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
+                bmp == null -> AppSpinner(color = Color.White, strokeWidth = 2.dp)
                 else -> CropView(bmp, crop, aspect, bright, contrast, editable = tool == 0) { crop = it }
             }
         }

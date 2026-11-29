@@ -74,7 +74,7 @@ fun HiddenAlbumScreen() {
                 StateMessage(KI.eye(), "没有隐藏的照片", "在大图「⋯」或多选里选「隐藏」。")
             } else {
                 val entries = remember(photos) { buildEntries(photos, true) }
-                PhotoGrid(entries, adaptiveCols(4), false, onEnd = {}, onOpen = { Nav.push(Route.Viewer(photos, it)) }, top = top, bottom = 40.dp)
+                PhotoGrid(entries, adaptiveCols(4), false, onEnd = {}, onOpen = { Nav.push(Route.Viewer(photos, it)) }, top = top, bottom = navBottom())
             }
         }
         ExtTop("隐藏相册", if (unlocked) "${Hidden.count()} 项" else "") { if (unlocked) InfoDot("隐藏的照片不出现在时间线、合集和搜索里；隐藏记录只保存在本机，不会改动 NAS 或网盘上的文件。", "隐藏相册") }

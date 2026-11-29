@@ -76,7 +76,7 @@ private sealed interface LyricItem {
 fun LyricsView(lines: List<Lrc.Line>?, pos: Long, playing: Boolean, onSeek: (Long) -> Unit, onManual: (() -> Unit)? = null) {
     when {
         lines == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = C.Sub, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+            AppSpinner(color = C.Sub, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
         }
         lines.isEmpty() -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(if (MusicPrefs.online) "没有找到歌词" else "没有歌词（联网补全已关闭）", color = C.Sub, style = MaterialTheme.typography.bodyLarge)

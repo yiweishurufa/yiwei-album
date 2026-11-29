@@ -430,7 +430,7 @@ fun LoginScreen() {
                 Store.source = "dav"; HomeState.source = "dav"; Nav.reset(Route.Home); Nav.push(Route.DavAccounts)
             }
             Spacer(Modifier.height(10.dp))
-            Text("账号密码只保存在本机，并经过系统加密。一维相册为第三方应用，与飞牛官方无关。", style = MaterialTheme.typography.bodySmall, color = C.Faint, lineHeight = 18.sp)
+            Text("账号密码只保存在本机，并经过系统加密。一维相册为第三方应用，与飞牛官方无关。", style = MaterialTheme.typography.bodySmall, color = C.Sub, lineHeight = 18.sp)
             Spacer(Modifier.height(40.dp))
         }
     }
@@ -526,7 +526,7 @@ fun CollectionScreen(r: Route.Collection) {
             src.photos.isEmpty() && (src.loading || !src.started) -> SkeletonGrid(cols, topPad)
             src.photos.isEmpty() && src.error != null -> ErrorState(src.error, onRetry = { scope.launch { src.refresh() } })
             src.photos.isEmpty() -> StateMessage(KI.photos(), "这里还是空的", "")
-            else -> PhotoGrid(entries, cols, src.loading, onEnd = { scope.launch { src.next() } }, onOpen = { Nav.push(Route.Viewer(shown, it)) }, state = grid, top = topPad, bottom = 40.dp)
+            else -> PhotoGrid(entries, cols, src.loading, onEnd = { scope.launch { src.next() } }, onOpen = { Nav.push(Route.Viewer(shown, it)) }, state = grid, top = topPad, bottom = navBottom())
         }
         }
         Box(Modifier.fillMaxWidth().background(C.TopScrim)) {
@@ -674,7 +674,7 @@ fun SearchScreen() {
                 // 1.7.17：搜索失败（多半是网络 / AI 接口）给「重试」，按原词再搜一次
                 SearchState.error != null -> ErrorState(SearchState.error, onRetry = { run(SearchState.query) })
                 // 1.7.24 v2：最近搜索是一排胶囊 +「清空」（与影视搜索 / 全局搜索一致），分区标题走 ContentHeader
-                res == null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+                res == null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = navBottom())) {
                     if (history.isNotEmpty()) {
                         ContentHeader("最近搜索", extra = "清空" to { com.hark.shiguang.SearchHistory.clear(); history = emptyList() })
                         LazyRow(contentPadding = PaddingValues(horizontal = Space.page), horizontalArrangement = Arrangement.spacedBy(Space.s)) {

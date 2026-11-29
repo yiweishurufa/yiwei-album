@@ -43,7 +43,7 @@ fun DavRecycleScreen(r: Route.DavRecycle) {
         if (list.isNotEmpty()) HeaderTextButton("清空", if (busy) C.Faint else C.Danger) { if (!busy) clearAll = true }
     }) {
         if (list.isEmpty()) StateMessage(KI.trash(), "最近删除是空的", "删除的网盘照片和视频会在这里保留 30 天。")
-        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Space.s, bottom = 40.dp)) {
+        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Space.s, bottom = navBottom())) {
             item {
                 Card {
                     list.forEachIndexed { i, e ->

@@ -130,7 +130,7 @@ private fun DavGroupsBody(r: Route.DavGroups, overrides: MutableMap<String, Bool
     val imgs = lib.imagesCount()
     val analyzedN = remember(v, lib.photos.size) { runCatching { lib.meta.values.count { it.done } }.getOrDefault(0) }
     val pending = imgs > 0 && analyzedN < imgs
-    if (!ready) { Page(r.title, "") { Column(Modifier.fillMaxSize()) { header(); Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Accent) } } }; return }
+    if (!ready) { Page(r.title, "") { Column(Modifier.fillMaxSize()) { header(); Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { AppSpinner(color = C.Accent) } } }; return }
     var confirmAll by remember { mutableStateOf(false) }
     // 用户 2026-11-01：单组「删除 N 张」以前点了直接删，现在也先确认
     var confirmGroup by remember { mutableStateOf<Pair<List<Photo>, List<Photo>>?>(null) }
@@ -218,7 +218,7 @@ private fun DavGroupsBody(r: Route.DavGroups, overrides: MutableMap<String, Bool
                                         if (p === best) Row(Modifier.align(Alignment.BottomStart).padding(6.dp).glass(CircleShape, null, tint = Color.Black.copy(alpha = 0.6f), shadow = 0.dp, highlight = 0.6f, onDark = true)
                                             .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Box(Modifier.size(6.dp).clip(CircleShape).background(C.Green))
-                                            Text("推荐保留", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 5.dp))
+                                            Text("推荐保留", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 5.dp))
                                         }
                                         Box(Modifier.align(Alignment.TopEnd).size(48.dp)
                                             .toggleable(sel, role = androidx.compose.ui.semantics.Role.Checkbox) { setDel(p.key, it) }
@@ -229,8 +229,8 @@ private fun DavGroupsBody(r: Route.DavGroups, overrides: MutableMap<String, Bool
                                         }
                                     }
                                     val res = if (p.width > 0) "${p.width}×${p.height} · " else ""
-                                    Text(res + fmtBytes(p.size), color = C.Sub, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-                                    Text(p.fileName, color = C.Faint, fontSize = 10.sp, maxLines = 1)
+                                    Text(res + fmtBytes(p.size), color = C.Sub, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                                    Text(p.fileName, color = C.Sub, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                             }
                         }

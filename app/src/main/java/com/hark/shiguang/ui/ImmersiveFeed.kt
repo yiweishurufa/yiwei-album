@@ -75,7 +75,7 @@ fun ImmersiveFeed(
             }
         }
         if (loadingMore) item(key = "more") {
-            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp)) }
+            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { AppSpinner(color = C.Accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp)) }
         }
     }
 }

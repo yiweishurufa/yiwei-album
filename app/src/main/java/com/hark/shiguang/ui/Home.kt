@@ -452,7 +452,7 @@ fun TopSwitch(search: SearchScope = SearchScope.Photos, showDate: Boolean = true
                             leadingIcon = { Box(Modifier.width(20.dp)) { if (on) Icon(KI.check(), null, tint = C.Accent, modifier = Modifier.size(18.dp)) } },
                             text = { Column {
                                 Text(s.title, color = C.Text, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
-                                Text(s.sub, color = C.Sub, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(s.sub, color = C.Sub, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             } },
                             onClick = { open = false; switchSource(ctx, s) })
                     }
@@ -516,9 +516,9 @@ internal fun PhotoHero(cover: Photo?, kicker: String?, title: String, sub: Strin
             if (cover != null) NetImage(cover.thumbM, Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(C.Accent.copy(alpha = 0.55f), C.Bg))))
         }
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color(0x80000000), 0.28f to Color.Transparent, 0.5f to Color.Transparent, 1f to Color(0xB8000000))))
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to OnPhoto.scrimTop, 0.28f to Color.Transparent, 0.5f to Color.Transparent, 1f to OnPhoto.scrimDeep)))
         TopSwitch(overPhoto = true)
-        val shadow = androidx.compose.ui.graphics.Shadow(Color(0x73000000), blurRadius = 28f)
+        val shadow = androidx.compose.ui.graphics.Shadow(OnPhoto.textShadow, blurRadius = 28f)
         Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 22.dp)
             .graphicsLayer {
                 val f = (scroll().toFloat() / (hPx * 0.6f)).coerceIn(0f, 1f)

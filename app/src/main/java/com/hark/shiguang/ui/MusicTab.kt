@@ -166,7 +166,7 @@ fun MusicTab() {
                 // 1.6.6 空状态：一个弱色线性图标 + 一句标题（+ 一句说明），不用小字堆说明
                 Column(Modifier.fillMaxWidth().padding(vertical = Space.xxxl, horizontal = Space.xl), horizontalAlignment = Alignment.CenterHorizontally) {
                     val busy = (view == null && all.isNotEmpty()) || lib.scanning
-                    if (busy) CircularProgressIndicator(color = C.Sub, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                    if (busy) AppSpinner(color = C.Sub, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
                     else Icon(if (q.isNotEmpty()) KI.search() else KI.music(), null, tint = C.Faint, modifier = Modifier.size(44.dp))
                     Text(if (view == null && all.isNotEmpty()) "正在整理…" else if (lib.scanning) "正在扫描…" else if (q.isNotEmpty()) "没有找到「$q」" else "还没找到音乐",
                         style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.l))
@@ -380,7 +380,7 @@ private fun TrackRow(t: Track, sourceKey: String, showNo: Boolean = false, index
             if (t.cleanAlbum.isNotBlank()) DropdownMenuItem(text = { Text("查看专辑", color = C.Text) }, onClick = { menu = false; Nav.push(Route.MusicList("album", t.albumKey, t.displayAlbum)) })
             DropdownMenuItem(text = { Text("查看歌手", color = C.Text) }, onClick = { menu = false; Nav.push(Route.MusicList("artist", t.artists.first(), t.artists.first())) })
             DropdownMenuItem(text = { Column { Text("文件信息", color = C.Text); if (t.displayTitle != t.title && t.title.isNotBlank()) Text("原标题：${t.title}", color = C.Sub, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${t.ext.uppercase()} · ${t.codec} · ${"%.1f".format(t.size / 1048576.0)} MB", color = C.Sub, fontSize = 11.sp)
-                Text(t.path.removePrefix("fm:"), color = C.Sub, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) } }, onClick = { menu = false })
+                Text(t.path.removePrefix("fm:"), color = C.Sub, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) } }, onClick = { menu = false })
         }
     }
 }
@@ -604,7 +604,7 @@ internal fun MusicManualSearch(t: Track, sourceKey: String, onDismiss: () -> Uni
                 Box(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 380.dp).padding(top = Space.s), contentAlignment = Alignment.Center) {
                     val r = results
                     when {
-                        busy || applying -> CircularProgressIndicator(color = C.Sub, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                        busy || applying -> AppSpinner(color = C.Sub, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
                         err != null -> Text(err!!, color = C.Sub, style = MaterialTheme.typography.bodyMedium)
                         r != null && r.isEmpty() -> Text("没有找到，换个关键词试试", color = C.Sub, style = MaterialTheme.typography.bodyMedium)
                         r != null -> LazyColumn(Modifier.fillMaxWidth()) {
@@ -626,14 +626,14 @@ internal fun MusicManualSearch(t: Track, sourceKey: String, onDismiss: () -> Uni
                                     }
                                     Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = Space.s)) {
                                         if (c.durationMs > 0) Text(Music.fmt(c.durationMs), color = C.Sub, style = MaterialTheme.typography.labelSmall.merge(Type.num))
-                                        Text(if (c.source == "qq") "QQ 音乐" else "网易云", color = C.Faint, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp)
+                                        Text(if (c.source == "qq") "QQ 音乐" else "网易云", color = C.Sub, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
                         }
                     }
                 }
-                if (t.durationMs > 0) Text("这首时长 ${Music.fmt(t.durationMs)}，时长接近的更可能是同一个版本", color = C.Faint, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = Space.xs))
+                if (t.durationMs > 0) Text("这首时长 ${Music.fmt(t.durationMs)}，时长接近的更可能是同一个版本", color = C.Sub, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = Space.xs))
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭", color = C.Sub) } })

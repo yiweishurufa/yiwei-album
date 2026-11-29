@@ -106,7 +106,7 @@ fun GlobalSearchScreen() {
             r == null -> ListRowSkeleton(rows = 6, cover = 44.dp)
             r.movies.isEmpty() && r.tracks.isEmpty() && r.photos.isEmpty() ->
                 StateMessage(KI.search(), "没有找到「${q.trim()}」", "影视、歌曲和照片文件名 / 地点里都没有。照片还可以按画面内容、图中文字找。", "用一句话找照片") { aiSearch() }
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBottom())) {
                 if (r.movies.isNotEmpty() && key != null) {
                     item { ContentHeader("影视", "${r.movies.size} 部") }
                     item {

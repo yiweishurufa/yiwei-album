@@ -189,6 +189,39 @@ object Radius {
 }
 
 /** 旧字号 token（保留给已有调用）。新代码用 MaterialTheme.typography 的角色。 */
+/**
+ * 1.7.46（审计 P2-6）：压在照片 / 海报上的半透明黑（角标底、遮罩、渐变），与深浅主题无关——照片上永远是深色底白字。
+ * 页面里不再写裸 Color(0x…000000)。
+ */
+object OnPhoto {
+    /** 角标、已看完圆标的底（60%）。 */
+    val badge = Color(0x99000000)
+    /** 未选中勾选圈、返回钮的底（33%）。 */
+    val soft = Color(0x55000000)
+    /** 播放钮圆底（40%）。 */
+    val button = Color(0x66000000)
+    /** 选择圈未选中（20%）。 */
+    val faint = Color(0x33000000)
+    /** 底部渐变终点：标题压在照片上（70%）。 */
+    val scrimBottom = Color(0xB3000000)
+    /** 更深的底部渐变（72%，大图标题）。 */
+    val scrimDeep = Color(0xB8000000)
+    /** 海报底部渐变（55%）。 */
+    val scrimPoster = Color(0x8C000000)
+    /** 顶部渐变（50%）。 */
+    val scrimTop = Color(0x80000000)
+    /** 文字阴影（45%）。 */
+    val textShadow = Color(0x73000000)
+}
+
+/** 1.7.46：存储空间环形图的分类色（数据可视化的分类色，深浅主题通用，已与卡片底对比检查）。 */
+object ChartColors {
+    val video = Color(0xFFF5A524)
+    val other = Color(0xFFEF5DA8)
+    val media = Color(0xFF8B7CFF)
+    val index = Color(0xFF2EC4A6)
+}
+
 object TextSize {
     val caption = 12.sp; val body = 14.sp; val bodyL = 15.sp; val title = 17.sp; val headline = 20.sp; val display = 32.sp
 }

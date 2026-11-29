@@ -54,8 +54,8 @@ fun CastDialog(media: CastMedia?, onDismiss: () -> Unit) {
                 if (dev == null) {
                     val list = devices
                     when {
-                        busy -> Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp), color = C.Accent, strokeWidth = 2.dp); Text("  正在连接…", color = C.Sub) }
-                        list == null -> Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp), color = C.Accent, strokeWidth = 2.dp); Text("  正在查找同一 Wi-Fi 下的电视…", color = C.Sub) }
+                        busy -> Row(verticalAlignment = Alignment.CenterVertically) { AppSpinner(Modifier.size(18.dp), color = C.Accent, strokeWidth = 2.dp); Text("  正在连接…", color = C.Sub) }
+                        list == null -> Row(verticalAlignment = Alignment.CenterVertically) { AppSpinner(Modifier.size(18.dp), color = C.Accent, strokeWidth = 2.dp); Text("  正在查找同一 Wi-Fi 下的电视…", color = C.Sub) }
                         list.isEmpty() -> Text("没找到可投屏的设备。确认电视开着、和手机连在同一个 Wi-Fi，并已打开 DLNA / 投屏接收。", color = C.Sub, fontSize = 14.sp)
                         else -> list.forEach { d ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.m)).clickable(enabled = media != null) {
@@ -140,7 +140,7 @@ fun BadgeRow(badges: List<String>, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         badges.take(5).forEach { b ->
             val strong = b.startsWith("杜比") || b.startsWith("HDR") || b == "HLG" || b == "4K"
-            Text(b, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (strong) C.Accent else C.Sub, maxLines = 1,
+            Text(b, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (strong) C.Accent else C.Sub, maxLines = 1,
                 modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(if (strong) C.Accent.copy(alpha = 0.14f) else C.Surface2).padding(horizontal = 6.dp, vertical = 2.dp))
         }
     }

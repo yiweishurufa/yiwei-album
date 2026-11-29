@@ -47,7 +47,7 @@ fun AiSettingsScreen() {
                         Text(prov.name, color = C.Text, fontSize = 15.sp, modifier = Modifier.padding(top = 2.dp))
                         if (prov.note.isNotEmpty()) Text(prov.note, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
-                    Text(AiProviders.GROUPS.firstOrNull { it.first == prov.group }?.second?.substringBefore("（").orEmpty(), fontSize = 11.sp,
+                    Text(AiProviders.GROUPS.firstOrNull { it.first == prov.group }?.second?.substringBefore("（").orEmpty(), style = MaterialTheme.typography.labelSmall,
                         color = if (prov.group == "free") C.OnAccent else C.Sub,
                         modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(8.dp)).background(if (prov.group == "free") C.Accent else C.Chip).padding(horizontal = 8.dp, vertical = 3.dp))
                     Icon(LI.down(), null, tint = C.Sub, modifier = Modifier.size(18.dp))
@@ -140,7 +140,7 @@ fun AiSettingsScreen() {
                             Text(m.name, color = if (m.id == AiConfig.model) C.Accent else C.Text, fontSize = 14.sp)
                             Text(m.id, style = MaterialTheme.typography.bodySmall)
                         }
-                        Text(if (m.vision) "看图" else "仅文字", fontSize = 11.sp, color = if (m.vision) C.OnAccent else C.Sub,
+                        Text(if (m.vision) "看图" else "仅文字", style = MaterialTheme.typography.labelSmall, color = if (m.vision) C.OnAccent else C.Sub,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (m.vision) C.Accent else C.Chip).padding(horizontal = 8.dp, vertical = 3.dp))
                     }
                 }
@@ -160,7 +160,7 @@ fun AiSettingsScreen() {
                             Text(if (p.free.isNotEmpty()) "免费：" + p.free.joinToString("、") { it.substringAfterLast('/').removeSuffix(":free") } else p.baseUrl.ifEmpty { "自己填写接口地址" },
                                 style = MaterialTheme.typography.bodySmall, maxLines = 2)
                         }
-                        if (AiKeys.has(p.id)) Text("已填 Key", fontSize = 11.sp, color = C.Sub,
+                        if (AiKeys.has(p.id)) Text("已填 Key", style = MaterialTheme.typography.labelSmall, color = C.Sub,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(C.Chip).padding(horizontal = 8.dp, vertical = 3.dp))
                     }
                 }
@@ -197,9 +197,9 @@ private fun PoolList() {
                 }
                 if (cool != null) AiPool.reason(ep).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp)) }
             }
-            if (AiPool.customOrder) Text("恢复默认顺序", color = C.Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp).clickable { AiPool.resetOrder() })
+            if (AiPool.customOrder) Text("恢复默认顺序", color = C.Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp).minimumInteractiveComponentSize().clickable(role = androidx.compose.ui.semantics.Role.Button) { AiPool.resetOrder() })
             if (cands.any { AiPool.cooled(it) }) Text("清除冷却，立即重试", color = C.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 8.dp).clickable { AiPool.clear() })
+                modifier = Modifier.padding(top = 8.dp).minimumInteractiveComponentSize().clickable(role = androidx.compose.ui.semantics.Role.Button) { AiPool.clear() })
         }
     }
 }
@@ -210,7 +210,7 @@ fun KeyLink(url: String, modifier: Modifier = Modifier.padding(horizontal = 18.d
     val ctx = LocalContext.current
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text("获取 Key：", style = MaterialTheme.typography.bodySmall)
-        Text(url, color = C.Accent, fontSize = 12.sp, modifier = Modifier.clickable {
+        Text(url, color = C.Accent, fontSize = 12.sp, modifier = Modifier.minimumInteractiveComponentSize().clickable(role = androidx.compose.ui.semantics.Role.Button) {
             runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 .onFailure { toast(ctx, "打不开浏览器，请手动访问 $url") }
         })

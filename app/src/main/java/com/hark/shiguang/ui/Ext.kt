@@ -169,7 +169,7 @@ private fun PersonScreen(s: ExtScreen.Person) {
             val photos = Hidden.visible(p.photos)
             val entries = remember(photos) { buildEntries(photos, true) }
             val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
-            PhotoGrid(entries, HomeState.columns.coerceIn(3, 5), false, onEnd = {}, onOpen = { Nav.push(Route.Viewer(photos, it)) }, top = top, bottom = 40.dp,
+            PhotoGrid(entries, HomeState.columns.coerceIn(3, 5), false, onEnd = {}, onOpen = { Nav.push(Route.Viewer(photos, it)) }, top = top, bottom = navBottom(),
                 header = {
                     // 1.7.41：大头像 + 名字 + 张数（参考飞牛相册人物详情）；没名字时「添加名字」直接命名
                     PersonHero(fl.cropFile(p.cover).absolutePath, p.name, "${photos.size} 张" + if (hidden) " · 已隐藏" else "", pinned,
@@ -223,7 +223,7 @@ fun PersonPicker(fl: FaceLib, exclude: String, title: String, onDismiss: () -> U
             Box(Modifier.size(44.dp).clip(CircleShape).background(C.Surface2)) { NetImage(fl.cropFile(q.cover).absolutePath, Modifier.fillMaxSize()) }
             Spacer(Modifier.width(12.dp))
             Text(q.name.ifEmpty { "未命名" }, color = if (q.name.isEmpty()) C.Sub else C.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-            Text("${q.photos.size} 张", color = C.Faint, fontSize = 12.sp)
+            Text("${q.photos.size} 张", color = C.Sub, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -236,7 +236,7 @@ private fun HiddenPersonsScreen(accountId: String) {
     Column(Modifier.fillMaxSize().appBackground()) {
         ExtTop("已隐藏的人物", "${fl.hiddenPersons.size} 位")
         if (fl.hiddenPersons.isEmpty()) StateMessage(LI.person(), "没有隐藏的人物", "在人物上长按选「隐藏（路人）」，就不会再出现在人物栏。")
-        else LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
+        else LazyColumn(contentPadding = PaddingValues(bottom = navBottom())) {
             items(fl.hiddenPersons, key = { it.key }) { p ->
                 PersonListRow(fl.cropFile(p.cover).absolutePath, p.name.ifEmpty { "未命名" }, "${p.photos.size} 张", onOpen = { openDavPerson(accountId, p) }) {
                     FacePersonActions.unhide(fl, lib, ctx, p)
@@ -252,7 +252,7 @@ private fun FnHiddenPersonsScreen() {
     Column(Modifier.fillMaxSize().appBackground()) {
         ExtTop("已隐藏的人物", "${hidden.size} 位 · 只在本机隐藏")
         if (hidden.isEmpty()) StateMessage(LI.person(), "没有隐藏的人物", "在人物上长按选「隐藏（路人）」。")
-        else LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
+        else LazyColumn(contentPadding = PaddingValues(bottom = navBottom())) {
             items(hidden, key = { it.id }) { p ->
                 PersonListRow(FnPersons.image(p), p.name.ifEmpty { "未命名" }, "${p.count} 张", onOpen = { openPerson(p) }) { FnPersonHide.set(p.id, false) }
             }

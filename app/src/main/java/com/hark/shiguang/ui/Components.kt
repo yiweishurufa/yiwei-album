@@ -201,6 +201,22 @@ fun SkeletonGrid(columns: Int, top: Dp) {
     }
 }
 
+/**
+ * 1.7.46（审计 P2-2）：统一的转圈。系统「移除动画」时不转（DESIGN §7：无限循环装饰在移除动画时不播），
+ * 画一段静止的 3/4 圆弧，仍能看出「在加载」。新代码不要直接用 CircularProgressIndicator。
+ */
+@Composable
+fun AppSpinner(modifier: Modifier = Modifier, color: Color = C.Accent, strokeWidth: Dp = 4.dp) {
+    if (Motion.reduced) androidx.compose.material3.CircularProgressIndicator(progress = { 0.75f }, modifier = modifier, color = color, strokeWidth = strokeWidth, trackColor = Color.Transparent)
+    else androidx.compose.material3.CircularProgressIndicator(modifier = modifier, color = color, strokeWidth = strokeWidth)
+}
+
+/**
+ * 1.7.46（审计 P2-3）：二级页列表底部留白 = [extra] + 系统导航条高度。以前只留 40dp，三键导航时最后一行被盖住一半。
+ */
+@Composable
+fun navBottom(extra: Dp = 40.dp): Dp = extra + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
 /** 1.7.45：骨架显示超过 [SLOW_MS] 后为真（进入组合时开始计时）。 */
 @Composable
 fun slowLoading(): Boolean {
@@ -277,7 +293,8 @@ fun ErrorState(message: String?, onRetry: () -> Unit, onFix: ((com.hark.shiguang
         Spacer(Modifier.height(Space.l))
         Text(k.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(k.hint, style = MaterialTheme.typography.bodyMedium, color = C.Sub, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.s).widthIn(max = 300.dp))
-        if (!message.isNullOrBlank() && message != k.title) Text(message, color = C.Faint, fontSize = TextSize.caption, textAlign = TextAlign.Center, maxLines = 3,
+        // 1.7.46（审计 P1-8）：失败原因是这页最该读的一句，不再用装饰色 Faint（≈3.3:1），改次要文字色 Sub（≥ 4.5:1）
+        if (!message.isNullOrBlank() && message != k.title) Text(message, color = C.Sub, fontSize = TextSize.caption, textAlign = TextAlign.Center, maxLines = 3,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.s).widthIn(max = 300.dp))
         Spacer(Modifier.height(Space.xl))
         GradientButton(k.action, Modifier.widthIn(min = 160.dp)) {
@@ -336,7 +353,7 @@ fun GradientButton(text: String, modifier: Modifier = Modifier, loading: Boolean
             .padding(horizontal = Space.xl + 4.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = C.OnAccent, strokeWidth = 2.dp)
+        if (loading) AppSpinner(Modifier.size(22.dp), color = C.OnAccent, strokeWidth = 2.dp)
         else Text(text, color = C.OnAccent, style = MaterialTheme.typography.labelLarge, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
@@ -391,7 +408,7 @@ fun RoundIcon(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = C.
 fun QuietStatusLine(scanning: Boolean, error: String?, modifier: Modifier = Modifier, text: String = "正在更新…", onRetry: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
         if (scanning) {
-            CircularProgressIndicator(color = C.Sub, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
+            AppSpinner(color = C.Sub, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
             Text(text, color = C.Sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
         } else if (error != null) {
             Icon(KI.cloud(), null, tint = C.Sub, modifier = Modifier.size(14.dp))

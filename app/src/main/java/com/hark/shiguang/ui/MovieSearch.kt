@@ -86,7 +86,7 @@ fun MovieSearchScreen() {
         val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         AmbientFromGrid(grid, remember(shown) { shown.associate { (it.id as Any) to it.poster } })
         LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), state = grid,
-            contentPadding = PaddingValues(start = Space.page, end = Space.page, bottom = 40.dp),
+            contentPadding = PaddingValues(start = Space.page, end = Space.page, bottom = navBottom()),
             horizontalArrangement = Arrangement.spacedBy(PosterSize.gap), verticalArrangement = Arrangement.spacedBy(Space.l + Space.xs)) {
             if (text.isEmpty() && history.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.bleed(Space.page)) {

@@ -125,10 +125,10 @@ internal fun sizeLabel(bytes: Long): String = when {
 /** 每类的颜色（环形图 / 色点）；可清理的三类用暖亮色，保留的三类用冷色和灰，一眼分得出「能清的有多少」。 */
 private fun kindColor(k: StorageUsage.Kind): Color = when (k) {
     StorageUsage.Kind.THUMBS -> C.Accent
-    StorageUsage.Kind.VIDEO -> Color(0xFFF5A524)
-    StorageUsage.Kind.OTHER -> Color(0xFFEF5DA8)
-    StorageUsage.Kind.MEDIA -> Color(0xFF8B7CFF)
-    StorageUsage.Kind.INDEX -> Color(0xFF2EC4A6)
+    StorageUsage.Kind.VIDEO -> ChartColors.video
+    StorageUsage.Kind.OTHER -> ChartColors.other
+    StorageUsage.Kind.MEDIA -> ChartColors.media
+    StorageUsage.Kind.INDEX -> ChartColors.index
     StorageUsage.Kind.LOGS -> C.Faint
 }
 

@@ -515,7 +515,7 @@ fun AlbumPicker(onDismiss: () -> Unit, onPick: (Album) -> Unit) {
             if (l == null && err != null) item {
                 PeopleNote("$err 也可以先新建相册。", "重试", danger = true) { FnAlbums.request("加入相册·重试", force = true) }
             }
-            else if (l == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Accent, modifier = Modifier.size(24.dp)) } }
+            else if (l == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { AppSpinner(color = C.Accent, modifier = Modifier.size(24.dp)) } }
             else items(l, key = { it.id }) { a ->
                 Row(Modifier.fillMaxWidth().clickable { onPick(a) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(C.Surface2), contentAlignment = Alignment.Center) {

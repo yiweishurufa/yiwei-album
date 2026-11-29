@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -90,7 +91,7 @@ fun TestButton(
         }
         if (state.detail.isNotEmpty() && state.phase != 1) {
             val c = when { state.stale -> C.Sub; state.phase == 3 -> C.Danger; else -> C.Sub }
-            Text(state.detail, color = c, fontSize = 11.sp, lineHeight = 15.sp, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 4.dp, end = 4.dp))
+            Text(state.detail, color = c, style = MaterialTheme.typography.labelSmall, lineHeight = 15.sp, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 4.dp, end = 4.dp))
         }
     }
 }

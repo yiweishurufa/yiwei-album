@@ -255,7 +255,7 @@ private fun ScanBar(lib: MovieLib) {
 @Composable
 fun LibLoading() {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        CircularProgressIndicator(color = C.Accent, modifier = Modifier.size(28.dp))
+        AppSpinner(color = C.Accent, modifier = Modifier.size(28.dp))
         Text("正在读取媒体库…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
     }
 }
@@ -337,7 +337,7 @@ object PosterSize {
 @Composable
 internal fun PosterBadge(text: String, modifier: Modifier = Modifier, num: Boolean = false) {
     Text(text, color = Color.White, style = if (num) Type.badge else MaterialTheme.typography.labelSmall.copy(color = Color.White), maxLines = 1,
-        modifier = modifier.padding(Space.xs + 2.dp).clip(RoundedCornerShape(Radius.xs)).background(Color(0x99000000)).padding(horizontal = 5.dp, vertical = 2.dp))
+        modifier = modifier.padding(Space.xs + 2.dp).clip(RoundedCornerShape(Radius.xs)).background(OnPhoto.badge).padding(horizontal = 5.dp, vertical = 2.dp))
 }
 
 /**
@@ -366,7 +366,7 @@ fun PosterCard(m: MovieItem, lib: MovieLib? = null, versions: Int = 0, index: In
                 Text(m.title, color = C.Sub, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.s))
             }
             m.rating?.let { r -> PosterBadge("%.1f".format(r), Modifier.align(Alignment.TopEnd), num = true) }
-            if (st?.allWatched == true) Box(Modifier.align(Alignment.TopStart).padding(Space.xs + 2.dp).size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+            if (st?.allWatched == true) Box(Modifier.align(Alignment.TopStart).padding(Space.xs + 2.dp).size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(OnPhoto.badge), contentAlignment = Alignment.Center) {
                 Icon(KI.check(), null, tint = Color.White, modifier = Modifier.size(13.dp))
             }
             if (!m.matched && m.source != "local") PosterBadge(if (m.pending) "待确认" else "未匹配", Modifier.align(Alignment.BottomStart))
@@ -438,8 +438,8 @@ private fun ContinueCard(lib: MovieLib, m: MovieItem, ep: Episode?, index: Int) 
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).skeuoPhoto(RoundedCornerShape(Radius.s)).background(C.Surface2)) {
             val img = ep?.still ?: m.backdrop ?: m.poster
             if (img != null) NetImage(posterModel(img), Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0x8C000000))))
-            Box(Modifier.align(Alignment.Center).size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to OnPhoto.scrimPoster)))
+            Box(Modifier.align(Alignment.Center).size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(OnPhoto.button), contentAlignment = Alignment.Center) {
                 Icon(KI.playSolid(), null, tint = Color.White, modifier = Modifier.size(20.dp).offset(x = 1.dp))
             }
             if (pr != null) ProgressLine(pr.ratio, Modifier.align(Alignment.BottomStart))

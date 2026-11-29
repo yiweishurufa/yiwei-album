@@ -182,7 +182,7 @@ fun PhotoMapScreen(dav: Boolean) {
     Box(Modifier.fillMaxSize().appBackground()) {
         val list = pts
         when {
-            list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Accent, modifier = Modifier.size(28.dp)) }
+            list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppSpinner(color = C.Accent, modifier = Modifier.size(28.dp)) }
             // 1.7.17：飞牛地图点读取失败时给「重试」
             list.isEmpty() && err != null -> Box(Modifier.statusBarsPadding().padding(top = 56.dp)) { ErrorState(err, onRetry = { err = null; pts = null; retry++ }) }
             list.isEmpty() -> StateMessage(LI.map(), "还没有带位置的照片",

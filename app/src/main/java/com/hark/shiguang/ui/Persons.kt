@@ -200,7 +200,7 @@ private fun PersonsGridPage(
             PersonsView.GRID -> {
                 Field(null, q, { q = it }, KI.search(), "搜索名字", ime = ImeAction.Search, modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs))
                 LazyVerticalGrid(GridCells.Adaptive(CoverSize.personBig + Space.l), Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = Space.s, end = Space.s, bottom = 40.dp + Space.xl)) {
+                    contentPadding = PaddingValues(start = Space.s, end = Space.s, bottom = navBottom(40.dp + Space.xl))) {
                     if (named.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "h-named") { GridLabel("已命名", "${named.size} 位") }
                         items(named, key = { it.key }) { PersonCell(it) }
@@ -404,7 +404,7 @@ internal fun FnPersonScreen(id: Int) {
                 // 1.7.45（审计 P1-6）：以前没有这一支，加载完却没有照片时是一片空白
                 src.photos.isEmpty() -> StateMessage(KI.person(), "没有可显示的照片", "这位人物的照片可能都已移出、隐藏或在飞牛上删除。")
                 else -> PhotoGrid(entries, cols, src.loading, onEnd = { scope.launch { src.next() } }, onOpen = { Nav.push(Route.Viewer(shown, it)) },
-                    state = grid, top = topPad, bottom = 40.dp, header = header)
+                    state = grid, top = topPad, bottom = navBottom(), header = header)
             }
         }
         Box(Modifier.fillMaxWidth().background(C.TopScrim)) {

@@ -114,7 +114,7 @@ fun MiniPlayer(modifier: Modifier = Modifier, backdrop: GlassBackdrop? = null) {
                 }
             }
             IconButton(onClick = { MusicState.toggle() }, modifier = Modifier.semantics { contentDescription = if (MusicState.isPlaying) "暂停" else "播放" }) {
-                if (MusicState.buffering && MusicState.isPlaying) CircularProgressIndicator(color = C.Sub, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                if (MusicState.buffering && MusicState.isPlaying) AppSpinner(color = C.Sub, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                 else PlayPauseIcon(MusicState.isPlaying, C.OnGlass, 24.dp)
             }
             IconButton(onClick = { MusicState.next() }) { Icon(KI.skipFwdSolid(), "下一首", tint = C.OnGlass, modifier = Modifier.size(22.dp)) }

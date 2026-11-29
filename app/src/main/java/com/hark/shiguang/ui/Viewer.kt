@@ -520,7 +520,7 @@ private fun ZoomImage(p: Photo, onTap: () -> Unit, onZoom: (Boolean) -> Unit, on
 private fun LiveLayer(p: Photo) {
     val url by produceState<String?>(null, p.key) { value = com.hark.shiguang.LiveMotion.playable(p) ?: "" }
     when (val u = url) {
-        null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp)) }
+        null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppSpinner(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp)) }
         "" -> {}
         else -> VideoSurface(u, play = true, loop = true, controls = false, Modifier.fillMaxSize())
     }
@@ -554,7 +554,7 @@ fun VideoSurface(url: String, play: Boolean, loop: Boolean, controls: Boolean, m
     }
     val target = real
     if (target == null) {
-        Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(32.dp)) }
+        Box(modifier, contentAlignment = Alignment.Center) { AppSpinner(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(32.dp)) }
         return
     }
     val player = remember(target) {

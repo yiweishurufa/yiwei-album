@@ -124,9 +124,11 @@ fun PersonAvatar(
         }
         if (name.isNotEmpty()) Text(name, style = MaterialTheme.typography.bodyMedium, color = C.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = Space.s))
-        else if (onName != null) Text("添加名字", style = MaterialTheme.typography.bodyMedium, color = C.Sub, maxLines = 1,
-            modifier = Modifier.padding(top = Space.xs).clip(RoundedCornerShape(Radius.s))
-                .clickable(role = Role.Button, onClickLabel = "给这个人物命名", onClick = onName).padding(horizontal = Space.s, vertical = Space.xs))
+        // 1.7.46（审计 P1-9）：「添加名字」触控区 ≥ 48dp（以前约 28dp）；视觉位置不变，点按区向上下扩
+        else if (onName != null) Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.s))
+            .clickable(role = Role.Button, onClickLabel = "给这个人物命名", onClick = onName).padding(horizontal = Space.s), contentAlignment = Alignment.Center) {
+            Text("添加名字", style = MaterialTheme.typography.bodyMedium, color = C.Sub, maxLines = 1)
+        }
         else Text("未命名", style = MaterialTheme.typography.bodyMedium, color = C.Sub, maxLines = 1, modifier = Modifier.padding(top = Space.s))
         if (count != null) Text("$count 张", style = MaterialTheme.typography.labelSmall.merge(Type.num), color = C.Sub, maxLines = 1)
     }
@@ -221,7 +223,8 @@ fun ContentHeader(title: String, count: String = "", action: String? = null, ext
 
 @Composable
 fun HeaderTextButton(text: String, color: Color, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(Radius.s)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.m),
+    // 1.7.46（审计 P2-1）：触控区 40 → 48dp（DESIGN §5）
+    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.s)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.m),
         contentAlignment = Alignment.Center) {
         Text(text, color = color, style = MaterialTheme.typography.labelLarge)
     }

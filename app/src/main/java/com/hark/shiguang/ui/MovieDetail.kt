@@ -80,7 +80,7 @@ fun MovieDetailScreen(r: Route.MovieDetail) {
                         val bd = m.backdrop ?: m.poster
                         if (bd != null) NetImage(posterModel(bd), Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize().background(C.Surface))
                         // 上沿压暗给状态栏与返回钮，下沿渐隐到页面底色（三段：顶部 40% 黑 → 透明 → 页面底）
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x66000000), 0.3f to Color.Transparent, 0.62f to C.Bg.copy(alpha = 0.35f), 1f to C.Bg)))
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to OnPhoto.button, 0.3f to Color.Transparent, 0.62f to C.Bg.copy(alpha = 0.35f), 1f to C.Bg)))
                     }
                     Row(Modifier.padding(start = Space.page, end = Space.page, top = DetailSize.backdrop - DetailSize.posterOverlap), verticalAlignment = Alignment.Bottom) {
                         Box(Modifier.width(DetailSize.poster).aspectRatio(2f / 3f).skeuoPhoto(RoundedCornerShape(Radius.s)).background(C.Surface2)) {
@@ -162,7 +162,7 @@ fun MovieDetailScreen(r: Route.MovieDetail) {
                         Text(m.overview, color = C.Text, style = MaterialTheme.typography.bodyMedium, lineHeight = 22.sp,
                             maxLines = if (fullPlot) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis, onTextLayout = { if (!fullPlot) over = it.hasVisualOverflow },
                             modifier = Modifier.padding(top = Space.l).animateContentSize(Motion.enter()).clickable(enabled = over || fullPlot, onClickLabel = if (fullPlot) "收起简介" else "展开简介") { fullPlot = !fullPlot })
-                        if (over && !fullPlot) Text("展开", color = C.Accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = Space.xs).clickable(role = androidx.compose.ui.semantics.Role.Button) { fullPlot = true })
+                        if (over && !fullPlot) Text("展开", color = C.Accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = Space.xs).minimumInteractiveComponentSize().clickable(role = androidx.compose.ui.semantics.Role.Button) { fullPlot = true })
                     }
                     else if (!m.matched && !m.pending) Text(if (Tmdb.configured) "还没匹配到资料。点「重新识别」手动搜索。" else "在 设置 → 影视 填上 TMDB 密钥，就能自动配上海报和简介。",
                         style = MaterialTheme.typography.bodyMedium, color = C.Sub, modifier = Modifier.padding(top = Space.l))
@@ -226,7 +226,7 @@ fun MovieDetailScreen(r: Route.MovieDetail) {
             }
         }
         Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(Space.s + 2.dp)) {
-            val barBg by androidx.compose.animation.animateColorAsState(if (pinned) C.Chip else Color(0x55000000), Motion.state(), label = "backBg")
+            val barBg by androidx.compose.animation.animateColorAsState(if (pinned) C.Chip else OnPhoto.soft, Motion.state(), label = "backBg")
             val barFg by androidx.compose.animation.animateColorAsState(if (pinned) C.Text else Color.White, Motion.state(), label = "backFg")
             RoundIcon(KI.back(), bg = barBg, tint = barFg, size = 44.dp, desc = "返回") { Nav.pop() }
         }
@@ -240,7 +240,7 @@ fun MovieDetailScreen(r: Route.MovieDetail) {
                     BadgeRow(MediaBadges.of(f.path, f.name), Modifier.padding(vertical = 3.dp))
                     // 来源：所在文件夹（合并的版本可能在不同目录）
                     val folder = f.path.removePrefix("fm:").trimEnd('/').substringBeforeLast('/').substringAfterLast('/')
-                    Text(listOf(f.name, fmtBytes(f.size), folder.takeIf { it.isNotEmpty() }?.let { "来自 $it" }).filterNotNull().joinToString("  ·  "), color = C.Sub, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(f.name, fmtBytes(f.size), folder.takeIf { it.isNotEmpty() }?.let { "来自 $it" }).filterNotNull().joinToString("  ·  "), color = C.Sub, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -304,7 +304,7 @@ private fun EpisodeRow(lib: MovieLib, m: MovieItem, e: Episode) {
             val img = e.still ?: m.backdrop
             if (img != null) NetImage(posterModel(img), Modifier.fillMaxSize())
             if (p != null && !p.watched) ProgressLine(p.ratio, Modifier.align(Alignment.BottomStart))
-            if (p?.watched == true) Box(Modifier.align(Alignment.TopEnd).padding(Space.xs + 1.dp).size(20.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+            if (p?.watched == true) Box(Modifier.align(Alignment.TopEnd).padding(Space.xs + 1.dp).size(20.dp).clip(CircleShape).background(OnPhoto.badge), contentAlignment = Alignment.Center) {
                 Icon(KI.check(), null, tint = Color.White, modifier = Modifier.size(13.dp))
             }
         }
@@ -389,7 +389,7 @@ private fun FixMatchDialog(lib: MovieLib, m: MovieItem, onDismiss: () -> Unit) {
                     }
                 }, enabled = !busy) { Text("自动重新识别", color = C.Sub) }
             }
-            Text("选中的条目会记住，重新扫描或清空影视库后也不变。", color = C.Faint, fontSize = 11.sp)
+            Text("选中的条目会记住，重新扫描或清空影视库后也不变。", color = C.Sub, style = MaterialTheme.typography.bodySmall)
             err?.let { Text(it, color = C.Danger, fontSize = 12.sp) }
             LazyColumn(Modifier.heightIn(max = 320.dp)) {
                 items(hits.orEmpty(), key = { it.kind + it.id }) { h ->
@@ -401,7 +401,7 @@ private fun FixMatchDialog(lib: MovieLib, m: MovieItem, onDismiss: () -> Unit) {
                         Column(Modifier.padding(start = 10.dp)) {
                             Text(h.title, color = C.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(listOfNotNull(h.year?.toString(), if (h.kind == "tv") "剧集" else "电影", h.original.takeIf { it != h.title }).joinToString(" · "), color = C.Sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (h.overview.isNotBlank()) Text(h.overview, color = C.Faint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (h.overview.isNotBlank()) Text(h.overview, color = C.Sub, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -492,7 +492,7 @@ internal fun FolderPicker(fs: MovieFs, kind: String, onDismiss: () -> Unit, fmOn
         val d = dirs
         Box(Modifier.weight(1f)) {
             when {
-                d == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Accent, modifier = Modifier.size(26.dp)) }
+                d == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppSpinner(color = C.Accent, modifier = Modifier.size(26.dp)) }
                 d.isEmpty() -> StateMessage(LI.folder(), if (err != null) "打不开这个目录" else "没有子文件夹", err ?: "可以直接选用当前文件夹")
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
                     items(d, key = { it.path }) { e ->

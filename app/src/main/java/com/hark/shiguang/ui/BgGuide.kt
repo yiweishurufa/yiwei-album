@@ -47,7 +47,7 @@ fun BgGuideScreen() {
         InfoDot("国产手机默认会限制后台应用。照片多时扫描和 AI 整理要跑一阵子，按下面三步设置后，锁屏或切到别的应用也能继续，进度显示在通知栏。" +
             "仍然会被停掉时：把一维相册在最近任务里加锁，并在「设置 → 后台整理」里按需允许移动网络 / 不充电时整理。", "后台运行设置")
     }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = navBottom())) {
 
             Section("1. 通知")
             Card {
@@ -80,7 +80,7 @@ fun BgGuideScreen() {
                         }
                         if (open == v) {
                             Text(BgRun.tips(v), style = MaterialTheme.typography.bodySmall, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
-                            if (v != BgRun.Vendor.OTHER) Text("尝试打开设置页", color = C.Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp).clickable { BgRun.openVendorPage(ctx, v) })
+                            if (v != BgRun.Vendor.OTHER) Text("尝试打开设置页", color = C.Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp).minimumInteractiveComponentSize().clickable(role = androidx.compose.ui.semantics.Role.Button) { BgRun.openVendorPage(ctx, v) })
                         }
                     }
                 }

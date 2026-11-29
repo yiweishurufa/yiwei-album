@@ -69,7 +69,7 @@ internal fun Page(title: String, sub: String = "", actions: @Composable RowScope
 }
 
 @Composable
-private fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Accent, modifier = Modifier.size(28.dp)) }
+private fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppSpinner(color = C.Accent, modifier = Modifier.size(28.dp)) }
 
 @Composable
 private fun Pill(text: String, on: Boolean = false, onClick: () -> Unit) {
@@ -115,7 +115,7 @@ private fun PickGrid(photos: List<Photo>, selected: Set<Int>, onTap: (Photo, Int
                 .semantics { contentDescription = (if (p.isVideo) "视频" else "照片") + (if (selected.isNotEmpty()) if (on) "，已选中" else "，未选中" else "") }) {
                 NetImage(p.thumbS, Modifier.fillMaxSize())
                 if (selected.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape)
-                    .background(if (on) C.Accent else Color(0x55000000)).border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                    .background(if (on) C.Accent else OnPhoto.soft).border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
                     if (on) Icon(KI.check(), null, tint = C.OnAccent, modifier = Modifier.size(14.dp))
                 }
             }
@@ -133,7 +133,7 @@ private fun SelCell(p: Photo, onOpen: () -> Unit) {
         NetImage(p.thumbS, Modifier.fillMaxSize())
         if (p.isVideo) Icon(KI.playSolid(), null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp))
         if (Selection.active) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape)
-            .background(if (on) C.Accent else Color(0x55000000)).border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+            .background(if (on) C.Accent else OnPhoto.soft).border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
             if (on) Icon(KI.check(), null, tint = C.OnAccent, modifier = Modifier.size(14.dp))
         }
     }
@@ -248,7 +248,7 @@ fun SmartScreen() {
                             Column(Modifier.clickable(onClick = c.open)) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(C.Card)).background(C.Surface2)) { if (c.cover != null) NetImage(c.cover, Modifier.fillMaxSize()) }
                                 Text(c.title, color = C.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                                Text("${c.count}", color = C.Sub, fontSize = 11.sp)
+                                Text("${c.count}", color = C.Sub, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -307,7 +307,7 @@ fun DuplicatesScreen() {
             groups.isEmpty() && loading -> Loading()
             groups.isEmpty() && err != null -> ErrorState(err, onRetry = { scope.launch { load(true) } })
             groups.isEmpty() -> StateMessage(KI.copy(), "暂时没有重复照片", "检测在 NAS 上进行，有结果会显示在这里。", "去发现页") { HomeState.openAiTab() }
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBottom())) {
                 items(groups.size, key = { groups[it].id }) { gi ->
                     val g = groups[gi]
                     if (gi >= groups.size - 3 && groups.size < total && !loading) LaunchedEffect(groups.size) { load(false) }
@@ -319,7 +319,7 @@ fun DuplicatesScreen() {
                                 Box(Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)).clickable { Nav.push(Route.Viewer(g.photos, i)) }) {
                                     NetImage(p.thumbS, Modifier.fillMaxSize())
                                     if (i == g.recommendedIndex) Box(Modifier.align(Alignment.BottomStart).background(C.Accent).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                                        Text("保留", color = C.OnAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text("保留", color = C.OnAccent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -399,7 +399,7 @@ fun TransfersScreen() {
         if (Transfers.tasks.any { it.state == TState.DONE }) TextButton(onClick = { Transfers.clearFinished() }) { Text("清除已完成", color = C.Sub) }
     }) {
         if (Transfers.tasks.isEmpty()) StateMessage(KI.swap(), "没有传输任务", "下载的照片保存在手机的 Pictures/一维相册。")
-        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBottom())) {
             items(Transfers.tasks, key = { it.id }) { t ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (t.upload) KI.upload() else KI.download(), null, tint = C.Sub, modifier = Modifier.size(22.dp))
@@ -437,7 +437,7 @@ fun UploadScreen(r: Route.Upload) {
     val cloudAccounts = remember { CloudAccounts.all }
     Page("上传", items?.let { "${it.size} 个文件 · ${fmtBytes(it.sumOf { m -> m.size.coerceAtLeast(0) })}" } ?: "") {
         val l = items
-        if (l == null) Loading() else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        if (l == null) Loading() else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = navBottom())) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 l.take(30).forEach { m -> Box(Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)).background(C.Surface2)) { NetImage(m.uri.toString(), Modifier.fillMaxSize()) } }
             }
@@ -506,7 +506,7 @@ fun BackupScreen() {
         InfoDot("照片上传到飞牛相册设置的上传目录。自动备份每小时检查一次，只备份开启之后新拍的照片；备份只上传，不会删除手机上的照片。", "手机相册备份")
         RoundIcon(LI.swap(), desc = "传输") { Nav.push(Route.Transfers) }
     }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = navBottom())) {
             Section("手动")
             Card {
                 NavRow(KI.upload(), "选择照片上传") {
@@ -564,7 +564,7 @@ fun DavAccountsScreen() {
     var removing by remember { mutableStateOf<CloudAccount?>(null) }
     Page("WebDAV", actions = { RoundIcon(LI.plus(), desc = "添加") { adding = true } }) {
         if (accounts.isEmpty()) StateMessage(LI.drive(), "还没有 WebDAV", "支持 123 云盘、坚果云、群晖、Nextcloud、Alist 等任何 WebDAV 服务。", "添加") { adding = true }
-        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBottom())) {
             items(accounts, key = { it.id }) { a ->
                 val cur = a.id == Dav.current?.id
                 ListRow(LI.drive(), null, a.title + if (cur) "  · 当前" else "", a.url + if (a.user.isNotEmpty()) " · ${a.user}" else "",
@@ -646,7 +646,7 @@ fun DavDialog(old: CloudAccount?, onDismiss: () -> Unit, onSaved: (CloudAccount)
             err?.let { Text(it, color = C.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
         }
     }, confirmButton = {
-        TextButton(enabled = !busy, onClick = { save() }) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = C.Accent, strokeWidth = 2.dp) else Text("连接", color = C.Accent) }
+        TextButton(enabled = !busy, onClick = { save() }) { if (busy) AppSpinner(Modifier.size(18.dp), color = C.Accent, strokeWidth = 2.dp) else Text("连接", color = C.Accent) }
     }, dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = C.Sub) } })
 }
 

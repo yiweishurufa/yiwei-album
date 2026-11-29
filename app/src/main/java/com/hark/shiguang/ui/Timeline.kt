@@ -157,7 +157,7 @@ fun SelectableThumb(p: Photo, corner: Dp, onOpen: () -> Unit, small: Boolean = f
             }
         }
         if (Selection.active) {
-            val ringBg by androidx.compose.animation.animateColorAsState(if (sel) C.Accent else Color(0x33000000), Motion.state(), label = "ring")
+            val ringBg by androidx.compose.animation.animateColorAsState(if (sel) C.Accent else OnPhoto.faint, Motion.state(), label = "ring")
             // 1.7.26：刚进入多选时，屏幕上的勾选圈从 0.4 弹到原大（Motion.pop），之后新滚进来的格子不再弹
             val ring = remember {
                 val fresh = !Motion.reduced && android.os.SystemClock.uptimeMillis() - Selection.startedAt < Motion.BURST
@@ -342,7 +342,7 @@ fun PhotoGrid(
             }
             if (loadingMore) item(span = { GridItemSpan(maxLineSpan) }, key = "__more") {
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = C.Accent)
+                    AppSpinner(Modifier.size(22.dp), strokeWidth = 2.dp, color = C.Accent)
                 }
             }
         }
@@ -518,7 +518,7 @@ fun YearGrid(cards: List<YearCard>, top: Dp, onPick: (Int) -> Unit, onPinch: (Bo
                     .semantics(mergeDescendants = true) { contentDescription = "${c.year} 年，${c.count} 项" }
             ) {
                 if (c.cover != null) NetImage(c.cover.thumbM, Modifier.fillMaxSize())
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xB3000000))))
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to OnPhoto.scrimBottom)))
                 Column(Modifier.align(Alignment.BottomStart).padding(18.dp).clearAndSetSemantics { }) {
                     Text("${c.year}", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, fontFamily = C.P.display)
                     Text("${c.count} 项", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)

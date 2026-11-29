@@ -583,7 +583,7 @@ fun AdvancedSettingsScreen() {
                     }
                 }
             }
-            Text("一维相册是第三方应用，与飞牛官方无关", color = C.Faint, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            Text("一维相册是第三方应用，与飞牛官方无关", color = C.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
