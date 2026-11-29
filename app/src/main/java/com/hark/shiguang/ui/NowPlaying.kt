@@ -217,8 +217,8 @@ fun MusicNowPlayingScreen() {
                 // 封面态：大封面下面的一句歌词（没有时间轴 / 没有歌词时不显示）
                 if (mode == 0) {
                     val cur = lyrics?.let { l -> Lrc.current(l, pos) }?.let { lyrics?.getOrNull(it)?.text }
-                    if (lyrics?.firstOrNull()?.let { it.ms >= 0 } == true)
-                    // 1.7.32：旧的一句同时往上退出；裁在这一行的高度里
+                    // 1.7.32：旧的一句同时往上退出；裁在这一行的高度里（1.7.46：补花括号，lint SuspiciousIndentation）
+                    if (lyrics?.firstOrNull()?.let { it.ms >= 0 } == true) {
                     androidx.compose.animation.AnimatedContent(cur ?: "", Modifier.fillMaxWidth().offset { IntOffset(0, (bigT + bigSide).toInt()) }
                         .graphicsLayer { alpha = contentAlpha() * (1f - morph.value) }.clipToBounds(), transitionSpec = {
                         if (Motion.reduced) fadeIn(Motion.state()) togetherWith fadeOut(Motion.exit())
@@ -227,6 +227,7 @@ fun MusicNowPlayingScreen() {
                     }, label = "curLine") { line ->
                         Text(line, color = C.Sub, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 18.dp, start = Space.xl, end = Space.xl).fillMaxWidth())
+                    }
                     }
                 }
                 // 封面：同一个元素在大框与小框之间插值（不跨组合树，不需要共享元素 API）
@@ -294,7 +295,7 @@ fun MusicNowPlayingScreen() {
                 val playIx = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Box(Modifier.size(76.dp).skeuoPressable(playIx, CircleShape, C.Text, scale = 0.92f, flat = true).clickable(playIx, null, role = Role.Button) { MusicState.toggle() }
                     .semantics { contentDescription = if (MusicState.isPlaying) "暂停" else "播放" }, contentAlignment = Alignment.Center) {
-                    if (MusicState.buffering && MusicState.isPlaying) CircularProgressIndicator(color = C.Bg, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                    if (MusicState.buffering && MusicState.isPlaying) AppSpinner(color = C.Bg, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
                     else PlayPauseIcon(MusicState.isPlaying, C.Bg, 34.dp)
                 }
                 IconButton(onClick = { MusicState.next() }, modifier = Modifier.size(64.dp)) { Icon(KI.skipFwdSolid(), "下一首", tint = C.Text, modifier = Modifier.size(34.dp)) }
@@ -415,8 +416,8 @@ private fun NowPlayingTopBar(t: Track?, sourceKey: String?, lib: MusicLib?, onCl
                     }
                 })
                 if (sourceKey != null) DropdownMenuItem(text = { Text("手动搜索封面和歌词", color = C.Text) }, onClick = { menu = false; onManual() })
-                DropdownMenuItem(text = { Column { Text("文件信息", color = C.Text); Text("${t.ext.uppercase()} · ${t.codec} · ${"%.1f".format(t.size / 1048576.0)} MB", color = C.Sub, fontSize = 11.sp)
-                    Text(t.path.removePrefix("fm:"), color = C.Sub, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) } }, onClick = { menu = false })
+                DropdownMenuItem(text = { Column { Text("文件信息", color = C.Text); Text("${t.ext.uppercase()} · ${t.codec} · ${"%.1f".format(t.size / 1048576.0)} MB", color = C.Sub, style = MaterialTheme.typography.labelSmall)
+                    Text(t.path.removePrefix("fm:"), color = C.Sub, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) } }, onClick = { menu = false })
             }
         }
     }

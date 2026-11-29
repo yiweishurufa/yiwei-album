@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -80,7 +81,7 @@ fun AppAlertDialog(
     var blur by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        confirmButton = { blur = WindowBlurBehind(); confirmButton() },
+        confirmButton = { val b = rememberWindowBlurBehind(); SideEffect { if (blur != b) blur = b }; confirmButton() },   // 1.7.46：组合后再写状态（审计 P2-9）
         modifier = modifier.popIn().glassRim(shape),
         dismissButton = dismissButton,
         icon = icon,
@@ -126,7 +127,7 @@ fun AppBottomSheet(
         shape = shape,
         containerColor = glassOverlayColor(containerColor, blur),
         tonalElevation = 0.dp,
-        dragHandle = { blur = WindowBlurBehind(); dragHandle?.invoke() },
+        dragHandle = { val b = rememberWindowBlurBehind(); SideEffect { if (blur != b) blur = b }; dragHandle?.invoke() },
         content = content,
     )
 }

@@ -414,7 +414,7 @@ fun glassOverlayColor(base: Color, windowBlur: Boolean): Color =
  * 返回是否请求了模糊（据此决定浮层底色透明度）。
  */
 @Composable
-fun WindowBlurBehind(radius: Dp = 30.dp): Boolean {
+fun rememberWindowBlurBehind(radius: Dp = 30.dp): Boolean {
     if (Build.VERSION.SDK_INT < 31) return false
     val view = androidx.compose.ui.platform.LocalView.current
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { radius.roundToPx() }
