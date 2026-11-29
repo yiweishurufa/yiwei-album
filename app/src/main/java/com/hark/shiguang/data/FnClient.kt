@@ -166,16 +166,31 @@ object FnClient {
 
     suspend fun post(path: String, body: JSONObject): JSONObject = call(path, emptyMap(), body.toString())
 
+    /**
+     * 1.7.47：带签名的请求（[call] 和人物列表的独立客户端 [FnPersonsNet] 共用）。[params] 为空时签空串。
+     * 只拼地址和头，不发请求。
+     */
+    internal fun signed(path: String, params: Map<String, String>, body: String? = null): Request.Builder {
+        val full = "/p$path"
+        val sorted = params.toSortedMap()
+        val raw = sorted.entries.joinToString("&") { "${it.key}=${it.value}" }
+        val qs = sorted.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
+        val url = baseUrl + full + if (qs.isNotEmpty()) "?$qs" else ""
+        return Request.Builder().url(url)
+            .header("accesstoken", token)
+            .header("authx", AuthX.header(full, body ?: raw))
+    }
+
+    /** 1.7.47：独立客户端收到 401 时重新登录一次（和 [call] 里的做法一样）。没有保存账号密码时返回 false。 */
+    internal suspend fun reloginOnce(): Boolean {
+        if (user.isEmpty()) return false
+        login(baseUrl, user, pass).also { com.hark.shiguang.NasAccounts.storeToken(it); com.hark.shiguang.Store.token = it }
+        return true
+    }
+
     private suspend fun call(path: String, params: Map<String, String>, body: String?, retry: Boolean = true): JSONObject =
         withContext(Dispatchers.IO) {
-            val full = "/p$path"
-            val sorted = params.toSortedMap()
-            val raw = sorted.entries.joinToString("&") { "${it.key}=${it.value}" }
-            val qs = sorted.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
-            val url = baseUrl + full + if (qs.isNotEmpty()) "?$qs" else ""
-            val rb = Request.Builder().url(url)
-                .header("accesstoken", token)
-                .header("authx", AuthX.header(full, body ?: raw))
+            val rb = signed(path, params, body)
             if (body != null) rb.post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
             val resp = http.newCall(rb.build()).execute()
             val text = resp.body?.string().orEmpty()
@@ -321,8 +336,7 @@ object Repo {
         val l = j.list().map(Photo::parse); return l to (l.size >= limit)
     }
 
-    /** 1.7.39：人物列表（以前的 persons() 只返回列表）。带原始条数，给 [FACES] 诊断日志用（服务端给了几条、按张数为 0 丢掉几条、字段名）。 */
-    suspend fun personsParsed(): PersonsParse = parsePersons(FnClient.get("/api/v1/ai-person/list", mapOf("getAll" to true, "limit" to -1, "orderBy" to 0)))
+    // 1.7.47：人物列表请求移到 FnPersonsNet（独立客户端、可取消、逐步记日志），这里只留解析。
 
     private val PERSON_COUNT_KEYS = listOf("itemCount", "photoCount", "photoNum", "count", "total")
 

@@ -28,9 +28,9 @@ import com.hark.shiguang.NasAccounts
 import com.hark.shiguang.PersonOrder
 import com.hark.shiguang.PersonPins
 import com.hark.shiguang.PersonsLoad
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import com.hark.shiguang.data.FnClient
+import com.hark.shiguang.data.FnPersonsNet
 import com.hark.shiguang.data.Person
 import com.hark.shiguang.data.Repo
 
@@ -45,10 +45,10 @@ import com.hark.shiguang.data.Repo
  * 取消不改状态；结果为空时进页面会再问（至少隔 1 分钟），下拉刷新 / 重试强制重拉。每次结果写一行 [FACES] 诊断日志。
  */
 internal object FnPersons {
-    /** 1.7.42：一次加载最多等这么久（[PersonsLoad.TIMEOUT_MS]），到点记「加载超时」并可重试——以前请求卡住时 busy 一直为真，骨架没有出口。 */
+    /** 1.7.42：第一屏最多等这么久（[PersonsLoad.TIMEOUT_MS]，1.7.47 起 45 秒），到点记「加载超时」并可重试。 */
     private const val LOAD_TIMEOUT_MS = PersonsLoad.TIMEOUT_MS
     /** 上一次加载超过这么久还没结束就当它卡死了：强制请求（重试 / 下拉刷新）会取消它重新来。 */
-    private const val STALE_MS = LOAD_TIMEOUT_MS + 5_000L
+    private const val STALE_MS = LOAD_TIMEOUT_MS + PersonsLoad.FULL_TIMEOUT_MS + 10_000L
     private val ui = kotlinx.coroutines.MainScope()
     private val io = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     @Volatile private var job: kotlinx.coroutines.Job? = null
@@ -59,6 +59,12 @@ internal object FnPersons {
     /** 界面用：每次开始一次新的加载就变，骨架的超时计时跟着重新开始。 */
     var attempt by androidx.compose.runtime.mutableIntStateOf(0)
         private set
+    /** 1.7.47：第一屏已显示、正在拉其余人物。 */
+    var loadingMore by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    /** 1.7.47：其余人物没拉下来时的说明（第一屏照常显示）；null = 没有问题。 */
+    var partialNote by androidx.compose.runtime.mutableStateOf<String?>(null)
+        private set
 
     /** 进入发现 / 合集 / 全部人物 / 人物详情页时调用；[force] = 下拉刷新、重试、改名后。 */
     fun request(reason: String, force: Boolean = false) {
@@ -66,14 +72,17 @@ internal object FnPersons {
         val now = System.currentTimeMillis()
         if (!force && HomeState.personsError == null && cur != null && (cur.isNotEmpty() || now - lastEmptyAt < 60_000L)) return
         val running = job?.isActive == true
-        if (running && (!force || now - startedAt < STALE_MS)) return
+        if (running && (!force || now - startedAt < STALE_MS)) {
+            if (force) Diag.log("FACES", "fn persons ($reason): already loading for ${now - startedAt}ms → keep waiting")
+            return
+        }
         if (running) { Diag.log("FACES", "fn persons ($reason): previous load stuck ${now - startedAt}ms → restart"); job?.cancel() }
         val g = ++gen
         startedAt = now
         attempt++
         HomeState.personsLoading = true
         if (force) HomeState.personsError = null
-        Diag.log("FACES", "fn persons ($reason) start (have ${cur?.size ?: "none"}, force=$force)")
+        Diag.log("FACES", "fn persons ($reason) start (have ${cur?.size ?: "none"}, force=$force, account=${if (NasAccounts.currentId.isEmpty()) "none" else "set"}, base=${if (FnClient.baseUrl.isEmpty()) "EMPTY" else "set"}, token=${if (FnClient.token.isEmpty()) "EMPTY" else "set"})")
         job = ui.launch { load(reason, g) }
     }
 
@@ -83,36 +92,83 @@ internal object FnPersons {
         faceless.clear(); facelessAsked.clear()
         job?.cancel(); job = null
         HomeState.personsLoading = false
+        loadingMore = false; partialNote = null
     }
 
+    /**
+     * 1.7.47：分两步——先要前 [FnPersonsNet.FIRST_PAGE] 位（人多时先出第一屏），刚好拿满时再要全部；
+     * 服务端不认 limit 直接给了全部（多于一页）就不再要第二次。请求走 [FnPersonsNet]（独立客户端、可取消、逐步记日志）。
+     */
     private suspend fun load(reason: String, g: Int) {
         val acc = NasAccounts.currentId
         val t0 = System.currentTimeMillis()
         var again = false
+        partialNote = null
         try {
-            // 在独立的 IO 作用域里请求、这里只 await：OkHttp 的 execute() 不响应取消，直接 withTimeout 包住它要等它自己返回才会超时
-            val d = io.async { Repo.personsParsed() }
-            val r = try { kotlinx.coroutines.withTimeout(LOAD_TIMEOUT_MS) { d.await() } } finally { if (!d.isCompleted) d.cancel() }
-            val ms = System.currentTimeMillis() - t0
-            if (g != gen) { Diag.log("FACES", "fn persons ($reason): superseded after ${ms}ms → dropped"); return }
+            val first = fetch(reason, "首屏", FnPersonsNet.FIRST_PAGE, LOAD_TIMEOUT_MS)
+            if (g != gen) { Diag.log("FACES", "fn persons ($reason): superseded after ${System.currentTimeMillis() - t0}ms → dropped"); return }
             if (acc != NasAccounts.currentId) { Diag.log("FACES", "fn persons ($reason): account switched during load → reload"); again = true; return }
-            HomeState.persons = r.list
-            HomeState.personsError = null
-            if (r.list.isEmpty()) lastEmptyAt = System.currentTimeMillis()
-            Diag.log("FACES", logLine(reason, r.raw, r.zero, r.list.size, ms, r.keys, r.list.count { it.faceId == 0 }))
+            publish(first)
+            Diag.log("FACES", logLine(reason, first.raw, first.zero, first.list.size, System.currentTimeMillis() - t0, first.keys, first.list.count { it.faceId == 0 }))
+            if (first.raw != FnPersonsNet.FIRST_PAGE) return   // 少于一页 = 就这些；多于一页 = 服务端不认 limit，已经是全部
+            loadingMore = true
+            try {
+                val full = fetch(reason, "全部", -1, PersonsLoad.FULL_TIMEOUT_MS)
+                if (g != gen || acc != NasAccounts.currentId) return
+                publish(full)
+                Diag.log("FACES", logLine("$reason·全部", full.raw, full.zero, full.list.size, System.currentTimeMillis() - t0, full.keys, full.list.count { it.faceId == 0 }))
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                if (g == gen) partialNote = "只显示了前 ${first.list.size} 位：其余人物飞牛 ${PersonsLoad.FULL_TIMEOUT_MS / 1000} 秒没给完，下拉刷新可以再试。"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (g == gen) partialNote = "只显示了前 ${first.list.size} 位：" + PersonsLoad.classify(e).text
+            }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-            if (g == gen) HomeState.personsError = PersonsLoad.TIMEOUT_TEXT
+            // 必须在 CancellationException 之前接住：超时也是一种取消，漏接会被当成「被取消」直接抛出、不记错误
+            if (g == gen) HomeState.personsError = PersonsLoad.classify(e).text
             Diag.log("FACES", "fn persons ($reason) timed out after ${System.currentTimeMillis() - t0}ms")
         } catch (e: kotlinx.coroutines.CancellationException) {
             Diag.log("FACES", "fn persons ($reason) cancelled")
             throw e
         } catch (e: Throwable) {
-            if (g == gen) HomeState.personsError = FriendlyError.message(e.message, "人物加载失败")
-            Diag.log("FACES", "fn persons ($reason) failed after ${System.currentTimeMillis() - t0}ms: ${e.javaClass.simpleName}: ${Diag.mask(e.message.orEmpty())}")
+            val f = PersonsLoad.classify(e)
+            if (g == gen) HomeState.personsError = f.text
+            Diag.log("FACES", "fn persons ($reason) failed after ${System.currentTimeMillis() - t0}ms [${f.kind}]: ${e.javaClass.simpleName}: ${Diag.mask(e.message.orEmpty())}")
         } finally {
-            if (g == gen) HomeState.personsLoading = false
+            if (g == gen) { HomeState.personsLoading = false; loadingMore = false }
         }
         if (again && g == gen) { job = null; request("切换账号后", force = true) }
+    }
+
+    private fun publish(r: com.hark.shiguang.data.PersonsParse) {
+        HomeState.persons = r.list
+        HomeState.personsError = null
+        if (r.list.isEmpty()) lastEmptyAt = System.currentTimeMillis()
+    }
+
+    /** 一次人物列表请求：[FACES] 记路径（不含 token）、HTTP 状态、耗时、经过的步骤、回应开头；超时 / 失败时记卡在哪一步。 */
+    private suspend fun fetch(reason: String, label: String, limit: Int, timeoutMs: Long): com.hark.shiguang.data.PersonsParse {
+        val params = FnPersonsNet.listParams(limit)
+        val tr = FnPersonsNet.Trace(label)
+        val what = "GET ${FnPersonsNet.PATH}?${FnPersonsNet.query(params)}"
+        try {
+            val j = kotlinx.coroutines.withTimeout(timeoutMs) { FnPersonsNet.get(FnPersonsNet.PATH, params, tr) }
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Repo.parsePersons(j) }
+            Diag.log("FACES", "fn persons ($reason) $label: $what → HTTP ${tr.http} in ${System.currentTimeMillis() - tr.t0}ms, ${tr.chars} chars, " +
+                "data keys ${j.optJSONObject("data")?.keys()?.asSequence()?.toList()?.sorted()?.joinToString(",") ?: "-"}; steps: ${tr.steps()}; head: ${Diag.mask(tr.head)}")
+            return r
+        } catch (e: Throwable) {
+            val ms = System.currentTimeMillis() - tr.t0
+            val head = if (tr.head.isNotEmpty()) "; head: ${Diag.mask(tr.head)}" else ""
+            when (e) {
+                is kotlinx.coroutines.TimeoutCancellationException ->
+                    Diag.log("FACES", "fn persons ($reason) $label: $what timed out after ${ms}ms, waiting at ${tr.waiting()}; steps: ${tr.steps()}")
+                is kotlinx.coroutines.CancellationException -> Diag.log("FACES", "fn persons ($reason) $label: cancelled after ${ms}ms at ${tr.waiting()}")
+                else -> Diag.log("FACES", "fn persons ($reason) $label: $what failed after ${ms}ms, HTTP ${tr.http}, ${e.javaClass.simpleName}: ${Diag.mask(e.message.orEmpty())}; steps: ${tr.steps()}$head")
+            }
+            throw e
+        }
     }
 
     // ------------------------------------------------------------ 1.7.41 人物整理（合并 / 移出 / 封面 / 置顶都在本机）

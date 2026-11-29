@@ -113,9 +113,15 @@ private fun FnAllPersons() {
     val waited = skeletonWaited(items.isNullOrEmpty() && loading && err == null, FnPersons.attempt)
     val view = PersonsLoad.view(items?.size, loading, err, waited)
     LogPersonsView("fn", view, items?.size, err)
+    // 1.7.47：先出的第一屏之后还在拉其余人物 / 其余没拉下来，都在网格上方说一句
+    val banner = when {
+        FnPersons.loadingMore -> "已显示前 ${items?.size ?: 0} 位，正在加载其余人物…"
+        else -> FnPersons.partialNote.orEmpty()
+    }
     PersonsGridPage(items, view, err, onRetry = { FnPersons.request("全部人物·重试", force = true) },
         hiddenCount = hidden.size, onHidden = { Nav.push(Route.X(ExtScreen.FnHiddenPersons)) },
-        emptyText = FN_NO_PERSONS, note = "合并、移出照片、换封面只在本机生效；名字会同步到飞牛。")
+        emptyText = FN_NO_PERSONS, note = "合并、移出照片、换封面只在本机生效；名字会同步到飞牛。",
+        banner = banner, slow = waited >= PersonsLoad.SLOW_MS)
     menu?.let { p -> FnPersonMenu(p, onDismiss = { menu = null }) }
     naming?.let { p ->
         val ctx = LocalContext.current
@@ -157,14 +163,17 @@ private fun DavAllPersons(accountId: String) {
     val loading = fl.persons.isEmpty() && fl.clustering
     val err = fl.error.ifEmpty { null }.takeIf { items.isEmpty() }
     val waited = skeletonWaited(items.isEmpty() && loading, tick)
-    val view = PersonsLoad.view(items.size, loading, err, waited, working = fl.running)
+    // 1.7.47：WebDAV 的人物是本机归类的（local），归类久了显示「正在整理人物」，不再出现「请检查网络」的超时
+    val view = PersonsLoad.view(items.size, loading, err, waited, working = fl.running || fl.clustering, local = true)
     LogPersonsView("dav", view, items.size, err)
     val retry = { fl.error = ""; tick++; Faces.refresh(ctx, lib, "全部人物·重试") }
     PersonsGridPage(items, view, err, onRetry = retry,
         hiddenCount = fl.hiddenPersons.size, onHidden = { Nav.push(Route.X(ExtScreen.HiddenPersons(accountId))) },
         emptyText = "还没有识别出人物。人脸识别会在连着 Wi-Fi 时自动进行；也可以点下面立即识别。", note = "",
-        working = "人脸识别 " + (if (fl.total > 0) "${fl.done}/${fl.total} 张" else "进行中") + (if (fl.status.isNotEmpty()) " · ${fl.status}" else "") +
+        working = if (!fl.running && fl.clustering) "正在按已识别的 ${fl.faces.size} 张照片整理人物，照片多时要一会儿。"
+            else "人脸识别 " + (if (fl.total > 0) "${fl.done}/${fl.total} 张" else "进行中") + (if (fl.status.isNotEmpty()) " · ${fl.status}" else "") +
             "。识别出的人会自动出现在这里。",
+        slow = waited >= PersonsLoad.SLOW_MS,
         emptyAction = "立即识别" to retry)
     menu?.let { p -> DavPersonMenu(fl, lib, p, onDismiss = { menu = null }) }
     naming?.let { p -> InputDialog("给人物命名", p.name, "名字", "保存", onDismiss = { naming = null }) { v -> naming = null; fl.rename(p, v) } }
@@ -181,6 +190,7 @@ private fun PersonsGridPage(
     items: List<PItem>?, view: PersonsView, error: String?, onRetry: () -> Unit,
     hiddenCount: Int, onHidden: () -> Unit, emptyText: String, note: String,
     working: String = "", emptyAction: Pair<String, () -> Unit>? = null,
+    banner: String = "", slow: Boolean = false,
 ) {
     var q by rememberSaveable { mutableStateOf("") }
     val (named, unnamed) = remember(items, q) { PersonOrder.sections(items.orEmpty(), { it.name }, q) }
@@ -190,8 +200,13 @@ private fun PersonsGridPage(
         when (view) {
             PersonsView.ERROR -> ErrorState(error, onRetry = onRetry)
             PersonsView.TIMEOUT -> ErrorState(PersonsLoad.TIMEOUT_TEXT, onRetry = onRetry)
-            PersonsView.SKELETON -> LazyVerticalGrid(GridCells.Adaptive(CoverSize.personBig + Space.l), userScrollEnabled = false,
-                contentPadding = PaddingValues(Space.m)) { items(9) { Box(Modifier.padding(vertical = Space.s), contentAlignment = Alignment.Center) { PersonAvatarSkeleton() } } }
+            PersonsView.SKELETON -> Column {
+                // 1.7.47：等了一会儿还没出来，说一句「还在加载」，免得以为卡死
+                if (slow) Text(PersonsLoad.SLOW_TEXT, color = C.Sub, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.s))
+                LazyVerticalGrid(GridCells.Adaptive(CoverSize.personBig + Space.l), userScrollEnabled = false,
+                    contentPadding = PaddingValues(Space.m)) { items(9) { Box(Modifier.padding(vertical = Space.s), contentAlignment = Alignment.Center) { PersonAvatarSkeleton() } } }
+            }
             PersonsView.WORKING -> StateMessage(KI.person(), "正在识别人物", working)
             PersonsView.EMPTY -> {
                 if (hiddenCount > 0) StateMessage(KI.person(), "人物都已隐藏", "隐藏的人物可以在这里恢复。", action = "已隐藏的人物（$hiddenCount）", onAction = onHidden)
@@ -199,6 +214,8 @@ private fun PersonsGridPage(
             }
             PersonsView.GRID -> {
                 Field(null, q, { q = it }, KI.search(), "搜索名字", ime = ImeAction.Search, modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs))
+                if (banner.isNotEmpty()) Text(banner, color = C.Sub, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs))
                 LazyVerticalGrid(GridCells.Adaptive(CoverSize.personBig + Space.l), Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = Space.s, end = Space.s, bottom = navBottom(40.dp + Space.xl))) {
                     if (named.isNotEmpty()) {
@@ -397,7 +414,7 @@ internal fun FnPersonScreen(id: Int) {
                 all == null && HomeState.personsError != null -> ErrorState(HomeState.personsError, onRetry = { FnPersons.request("重试", force = true) })
                 p == null && all != null -> StateMessage(KI.person(), "人物已不存在", "可能已在飞牛上删除或重新识别，回到人物列表看看。")
                 src.photos.isEmpty() && src.loading && photosWaited >= PersonsLoad.TIMEOUT_MS ->
-                    ErrorState(PersonsLoad.TIMEOUT_TEXT, onRetry = { retryTick++; scope.launch { src.refresh() } })
+                    ErrorState(PersonsLoad.PHOTOS_TIMEOUT_TEXT, onRetry = { retryTick++; scope.launch { src.refresh() } })
                 src.photos.isEmpty() && src.loading -> SkeletonGrid(cols, topPad)
                 src.photos.isEmpty() && src.error != null -> ErrorState(src.error, onRetry = { retryTick++; scope.launch { src.refresh() } })
                 src.photos.isEmpty() && !src.started -> SkeletonGrid(cols, topPad)

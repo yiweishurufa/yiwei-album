@@ -81,8 +81,10 @@ class PersonsLoadTest {
 
     @Test fun fnLoadHasTimeoutAndCanBeSuperseded() {
         val fp = ui("FnPersons.kt")
-        assertTrue("飞牛人物请求要有超时", fp.contains("withTimeout(LOAD_TIMEOUT_MS)"))
-        assertTrue("超时要能真正打断阻塞的请求（await 独立作用域里的 async）", fp.contains("io.async { Repo.personsParsed() }") && fp.contains("d.await()"))
+        assertTrue("飞牛人物请求要有超时", fp.contains("fetch(reason, \"首屏\", FnPersonsNet.FIRST_PAGE, LOAD_TIMEOUT_MS)") && fp.contains("kotlinx.coroutines.withTimeout(timeoutMs)"))
+        // 1.7.47：超时要能真正取消请求——走 FnPersonsNet（enqueue + 挂起，取消时 call.cancel()），不再 execute() 占着 IO 线程
+        assertTrue(fp.contains("FnPersonsNet.get(FnPersonsNet.PATH"))
+        assertFalse(fp.contains("Repo.personsParsed()"))
         val t = fp.indexOf("catch (e: kotlinx.coroutines.TimeoutCancellationException)")
         val c = fp.indexOf("catch (e: kotlinx.coroutines.CancellationException)")
         assertTrue("超时必须在取消之前单独接住，否则会被当成取消直接抛出、不记错误", t in 0 until c)
