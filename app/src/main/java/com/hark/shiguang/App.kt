@@ -193,6 +193,8 @@ object CacheTrim {
     private fun olderThan(dir: java.io.File, days: Int) {
         val cut = System.currentTimeMillis() - days * 86_400_000L
         dir.walkBottomUp().filter { it.isFile && it.lastModified() < cut }.forEach { it.delete() }
+        // 1.7.49：分享改成每次一个子目录，清掉已经空了的
+        dir.walkBottomUp().filter { it.isDirectory && it != dir && it.list().isNullOrEmpty() }.forEach { it.delete() }
     }
 }
 

@@ -248,12 +248,16 @@ object Ops {
         toast(ctx, "正在准备分享…")
         launch {
             suspendRunCatching {
+                // 1.7.49（审计 P1-9）：每次分享独立子目录（不再删掉上一次分享还在被读的文件）、同名加序号、超过 30 张时说明
+                val picked = photos.take(com.hark.shiguang.ShareFiles.MAX)
+                com.hark.shiguang.ShareFiles.limitNote(photos.size)?.let { toast(ctx, it) }
                 val files = withContext(Dispatchers.IO) {
-                    val dir = File(ctx.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
-                    photos.take(30).map { p -> fetchTo(p, dir) }
+                    val dir = File(File(ctx.cacheDir, "share"), System.currentTimeMillis().toString()).apply { mkdirs() }
+                    val names = com.hark.shiguang.ShareFiles.names(picked.map { it.fileName }) { i -> "${picked[i].id}" }
+                    picked.mapIndexed { i, p -> fetchTo(p, File(dir, names[i])) }
                 }
                 val uris = ArrayList(files.map { FileProvider.getUriForFile(ctx, ctx.packageName + ".files", it) })
-                val mime = if (photos.all { it.isVideo }) "video/*" else if (photos.none { it.isVideo }) "image/*" else "*/*"
+                val mime = if (picked.all { it.isVideo }) "video/*" else if (picked.none { it.isVideo }) "image/*" else "*/*"
                 val i = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
                 else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                 i.type = mime; i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -290,7 +294,7 @@ object Ops {
         }
     }
 
-    private suspend fun fetchTo(p: Photo, dir: File): File {
+    private suspend fun fetchTo(p: Photo, f: File): File {
         val (url, headers) = if (p.isCloud) {
             val src = CloudPhotos.source(p.source) ?: error("网盘账户已移除")
             val e = CloudPhotos.entryOf(p) ?: error("文件信息丢失")
@@ -299,8 +303,6 @@ object Ops {
             val u = if (p.isVideo) p.video ?: p.original else p.original
             u to NasX.streamHeaders(u)
         }
-        val name = p.fileName.ifEmpty { "${p.id}" }.replace('/', '_')
-        val f = File(dir, name)
         val req = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
         FnClient.http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) error("下载失败（HTTP ${r.code}）")
