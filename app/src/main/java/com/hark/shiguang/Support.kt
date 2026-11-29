@@ -101,7 +101,6 @@ object CrashLog {
             exits.forEach { e -> Diag.log("EXIT", "${fmt.format(Date(e.timestamp))} ${reasonName(e.reason)} status=${e.status} importance=${e.importance} ${e.description.orEmpty().take(200)}") }
             val bad = exits.filter { it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || it.reason == android.app.ApplicationExitInfo.REASON_ANR }
                 .maxByOrNull { it.timestamp } ?: return
-            if (pending(c) != null) return   // a Java crash report is already waiting
             val trace = if (Build.VERSION.SDK_INT >= 31) runCatching { bad.traceInputStream?.use { traceText(it.readBytes(), bad.reason) } }.getOrNull().orEmpty() else ""
             if (trace.isNotEmpty()) Diag.log("EXIT", "trace: ${trace.take(1500)}")
             val text = buildString {
@@ -109,6 +108,8 @@ object CrashLog {
                 append(Feedback.deviceInfo()).append('\n').append("类型：").append(reasonName(bad.reason)).append("（系统记录，非 Java 异常）\n")
                 append(bad.description.orEmpty()).append("\n\n").append(scrub(trace).take(30_000))
             }
+            Diag.saveCrash(reasonName(bad.reason) + "（系统记录）", text, recent = false)   // 1.7.44：另存一份，导出诊断日志时带上
+            if (pending(c) != null) return   // a Java crash report is already waiting
             last(c).writeText(text)
         }.onFailure { Diag.log("EXIT", "read exit reasons failed: ${it.javaClass.simpleName}") }
     }
