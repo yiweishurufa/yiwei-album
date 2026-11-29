@@ -160,12 +160,16 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
     }
     val subMap = remember(queue) { androidx.compose.runtime.mutableStateMapOf<String, List<File>>() }
     val urls = remember(queue) { ConcurrentHashMap<String, String>() }
+    /** 1.7.47（审计 P1-17）：取播放地址失败的原因（按路径）。以前被 getOrNull 吞掉，只显示「播放失败（ERROR_CODE_IO_UNSPECIFIED）」。 */
+    val urlErrors = remember(queue) { ConcurrentHashMap<String, String>() }
     var startReady by remember(queue) { mutableStateOf(false) }
     LaunchedEffect(queue) {
         val t0 = System.currentTimeMillis()
         val q0 = queue[start]
         withContext(Dispatchers.IO) {
-            suspendRunCatching { fs.playUrl(q0.file) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { urls[q0.path] = it }
+            suspendRunCatching { fs.playUrl(q0.file) }
+                .onFailure { e -> urlErrors[q0.path] = com.hark.shiguang.FriendlyError.message(e.message, "网络连接失败"); Diag.log("PLAYER", "play url failed: ${e.javaClass.simpleName}: ${Diag.mask(e.message.orEmpty())}") }
+                .getOrNull()?.takeIf { it.isNotEmpty() }?.let { urls[q0.path] = it }
             kotlinx.coroutines.withTimeoutOrNull(8_000) { fetchSubs(q0) }?.let { subMap[q0.path] = it }
         }
         Diag.logNow("PLAYER", "startup ready in ${System.currentTimeMillis() - t0} ms (queue=${queue.size}, url=${urls.containsKey(q0.path)}, subs=${subMap[q0.path]?.size ?: -1})")
@@ -253,7 +257,7 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
             val spec = spec0.uri.toString().takeIf { it.startsWith(PENDING) }?.let { ph ->
                 val path = Uri.decode(ph.removePrefix(PENDING))
                 val q = queue.firstOrNull { it.path == path }
-                val real = urls[path] ?: q?.let { runCatching { fs.playUrl(it.file) }.getOrNull() }?.takeIf { it.isNotEmpty() }?.also { urls[path] = it }
+                val real = urls[path] ?: q?.let { runCatching { fs.playUrl(it.file) }.onFailure { e -> urlErrors[path] = com.hark.shiguang.FriendlyError.message(e.message, "网络连接失败") }.getOrNull() }?.takeIf { it.isNotEmpty() }?.also { urls[path] = it }
                     ?: throw java.io.IOException("no play url").also { Diag.log("PLAYER", "play url lookup failed for a queued episode") }
                 spec0.withUri(Uri.parse(real))
             } ?: spec0
@@ -549,8 +553,14 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "网络连接失败"
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
                     PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "手机解不了这个编码"
-                    else -> if (urls[player.currentMediaItem?.mediaId].isNullOrEmpty() && com.hark.shiguang.data.FnFiles.lastError == com.hark.shiguang.data.FnFiles.RELOGIN)
-                        com.hark.shiguang.data.FnFiles.RELOGIN else "播放失败（${e.errorCodeName}）"
+                    else -> {
+                        val mid = player.currentMediaItem?.mediaId.orEmpty()   // ConcurrentHashMap 不收 null 键
+                        when {
+                            urls[mid].isNullOrEmpty() && com.hark.shiguang.data.FnFiles.lastError == com.hark.shiguang.data.FnFiles.RELOGIN -> com.hark.shiguang.data.FnFiles.RELOGIN
+                            urls[mid].isNullOrEmpty() && !urlErrors[mid].isNullOrEmpty() -> "取不到播放地址：" + urlErrors[mid]
+                            else -> "播放失败（${e.errorCodeName}）"
+                        }
+                    }
                 }
             }
         }
