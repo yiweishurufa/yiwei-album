@@ -227,7 +227,7 @@ class MainActivity : ComponentActivity() {
             // B24: rebuild the persisted top-level route when the process was killed; deep pages fall back to Home.
             if (Nav.stack.lastOrNull() == Route.Home && savedTop.isNotEmpty() && savedTop != "home") Nav.restore(savedTop)
         }
-        if (Store.lockOn && android.os.Build.VERSION.SDK_INT >= 28 && savedInstanceState == null) AppLock.locked = true
+        if (Store.lockOn && android.os.Build.VERSION.SDK_INT >= 28 && savedInstanceState == null) lockIfPossible()
         // 用户 2026-10-24 要求排查：进程被杀后系统重建（savedInstanceState != null），或从最近任务重新打开分享进来的任务时，
         // 系统会把当初那条「分享 / 深链」intent 原样再发一次，以前会再弹一次上传页（可能重复上传、URI 授权已失效），
         // 或者把恢复好的页面重置回首页。这两种情况都不再处理旧 intent。
@@ -379,9 +379,20 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { super.onStop(); stoppedAt = System.currentTimeMillis() }
     override fun onStart() {
         super.onStart()
-        if (Store.lockOn && android.os.Build.VERSION.SDK_INT >= 28 && stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 30_000) AppLock.locked = true
+        if (Store.lockOn && android.os.Build.VERSION.SDK_INT >= 28 && stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 30_000) lockIfPossible()
     }
     override fun onResume() { super.onResume(); if (AppLock.locked) unlock() }
+
+    /**
+     * 1.7.49（审计 P0-1）：手机后来删掉了锁屏密码（或没有指纹硬件）时不再上锁，否则会永远停在「已锁定」；顺手关掉应用锁并说明。
+     */
+    private fun lockIfPossible() {
+        val why = AppLockRules.whyNot(this)
+        if (why == null) { AppLock.locked = true; return }
+        Store.lockOn = false; AppLock.locked = false
+        Diag.log("LOCK", "app lock turned off: $why")
+        com.hark.shiguang.ui.toast(this, "应用锁已关闭：$why")
+    }
 
     private fun unlock() {
         if (android.os.Build.VERSION.SDK_INT < 28) { AppLock.locked = false; return }
@@ -402,7 +413,15 @@ class MainActivity : ComponentActivity() {
             }
             b.build().authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { AppLock.locked = false; AppLock.prompting = false }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) { AppLock.prompting = false }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    AppLock.prompting = false
+                    // 1.7.49（审计 P0-1）：这台手机没法验证（没设锁屏、没录指纹、硬件不可用…）时放行并关掉应用锁，不再永久锁死
+                    if (AppLockRules.releaseOnError(errorCode, android.os.Build.VERSION.SDK_INT >= 29)) {
+                        AppLock.locked = false; Store.lockOn = false
+                        Diag.log("LOCK", "unlocked after error $errorCode; app lock turned off")
+                        com.hark.shiguang.ui.toast(this@MainActivity, "无法验证身份（${errString ?: errorCode}），应用锁已关闭")
+                    }
+                }
             })
         }.onFailure { AppLock.prompting = false; AppLock.locked = false } // no biometrics enrolled: don't lock the user out
     }

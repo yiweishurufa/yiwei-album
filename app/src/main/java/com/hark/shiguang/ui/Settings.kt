@@ -125,7 +125,10 @@ fun SettingsScreen() {
             }
             val lockOk = android.os.Build.VERSION.SDK_INT >= 28
             ToggleRow(LI.lock(), "应用锁", if (lockOk) null else "需要 Android 9+", lockOn, enabled = lockOk) {
-                if (lockOk) { lockOn = it; Store.lockOn = it }
+                // 1.7.49（审计 P0-1）：打开前先看这台手机能不能验证（没锁屏密码时打开会永久锁死）
+                val why = if (it) com.hark.shiguang.AppLockRules.whyNot(ctx) else null
+                if (why != null) toast(ctx, why)
+                else if (lockOk) { lockOn = it; Store.lockOn = it }
             }
             Div()
             // 1.7.17 功能审计：「存储空间」「清理缓存」「缩略图缓存上限」三行做的是同一件事 → 只留「存储空间」一个入口，
