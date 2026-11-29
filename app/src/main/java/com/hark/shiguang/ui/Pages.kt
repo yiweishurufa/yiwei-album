@@ -151,12 +151,19 @@ fun RecycleScreen() {
     var err by remember { mutableStateOf<String?>(null) }
     var sel by remember { mutableStateOf(setOf<Int>()) }
     var confirm by remember { mutableStateOf<String?>(null) }
+    // 1.7.49（审计 P0-2）：滑到底时最后 8 格各触发一次翻页，以前没有守卫 → 同一页追加多次 → key 重复闪退。
+    // 现在同一时间只有一次翻页，刷新让旧结果作废，追加时按 key 去重。
+    val gate = remember { com.hark.shiguang.PageGate() }
     suspend fun load(reset: Boolean) {
+        if (!reset && !more) return
+        val t = gate.begin(reset) ?: return
         if (reset) { photos.clear(); more = true }
-        if (!more) return
         loading = true; err = null
-        suspendRunCatching { NasX.recycleList(photos.size, 120) }.onSuccess { photos.addAll(it); more = it.size >= 120 }.onFailure { err = it.message }
-        loading = false
+        try {
+            suspendRunCatching { NasX.recycleList(photos.size, 120) }.onSuccess {
+                if (gate.isCurrent(t)) { com.hark.shiguang.PageGate.appendDistinct(photos, it) { p -> p.key }; more = it.size >= 120 }
+            }.onFailure { if (gate.isCurrent(t)) err = it.message }
+        } finally { gate.end(t); if (gate.isCurrent(t)) loading = false }
     }
     LaunchedEffect(Unit) { load(true) }
     // 1.6.6 阶段 3：副标题只放数量（选中时是已选数量），30 天规则收进 ⓘ；底部操作栏换主 / 次要按钮并从底部滑入
