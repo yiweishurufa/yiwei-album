@@ -26,16 +26,16 @@ object Hidden {
 
     @Synchronized private fun set(src: String): LinkedHashMap<String, JSONObject> = sets.getOrPut(src) {
         val m = LinkedHashMap<String, JSONObject>()
-        runCatching {
-            val o = JSONObject(File(dir(), "$src.json").readText())
-            o.keys().forEach { m[it] = o.getJSONObject(it) }
-        }
+        // 1.7.49（审计 P0-6）：读坏了不再当成空表（下次保存会把空的写回去，隐藏的照片全部重新出现）：坏文件留作 .broken，读备份
+        AtomicFiles.read(File(dir(), "$src.json"), "HIDDEN") { JSONObject(it) }?.let { o -> o.keys().forEach { m[it] = o.getJSONObject(it) } }
         m
     }
 
-    @Synchronized private fun save(src: String) = runCatching {
-        val o = JSONObject(); set(src).forEach { (k, v) -> o.put(k, v) }
-        File(dir(), "$src.json").writeText(o.toString())
+    /** 1.7.49：写盘在后台单线程排队（原子写）；在锁里只拍一份快照。 */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "hidden-save").apply { isDaemon = true } }
+    private fun save(src: String) {
+        val text = synchronized(this) { val o = JSONObject(); set(src).forEach { (k, v) -> o.put(k, v) }; o.toString() }
+        writer.execute { runCatching { AtomicFiles.write(File(dir(), "$src.json"), text) }.onFailure { Diag.log("HIDDEN", "save $src failed: ${it.javaClass.simpleName}: ${it.message}") } }
     }
 
     fun has(p: Photo): Boolean = set(srcOf(p)).containsKey(itemKey(p))
@@ -46,7 +46,7 @@ object Hidden {
     fun hide(ps: List<Photo>, on: Boolean) {
         ps.groupBy { srcOf(it) }.forEach { (src, l) ->
             val s = set(src)
-            l.forEach { p -> if (on) s[itemKey(p)] = toJson(p) else s.remove(itemKey(p)) }
+            synchronized(this) { l.forEach { p -> if (on) s[itemKey(p)] = toJson(p) else s.remove(itemKey(p)) } }
             save(src)
         }
         version++

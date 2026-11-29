@@ -162,7 +162,7 @@ class MusicLib(val sourceKey: String) {
     fun ensure() {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
-            val d = suspendRunCatching { JSONObject(File(dir, "config.json").readText()).optJSONArray("dirs")?.objs().orEmpty().map { MusicDir(it.optString("path"), it.optString("name")) } }.getOrNull()
+            val d = suspendRunCatching { AtomicFiles.read(File(dir, "config.json"), "MUSIC") { JSONObject(it) }!!.optJSONArray("dirs")?.objs().orEmpty().map { MusicDir(it.optString("path"), it.optString("name")) } }.getOrNull()
             // H1: older libraries may hold the same song twice (nested music folders) — duplicate ids crash the LazyColumn keys.
             val lf = File(dir, "library.json")
             val l = suspendRunCatching { JSONArray(lf.readText()).objs().map(Track::of).distinctBy { it.id } }
@@ -189,7 +189,8 @@ class MusicLib(val sourceKey: String) {
     fun saveDirs(l: List<MusicDir>) {
         dirsTouched = true
         dirs = l
-        File(dir, "config.json").writeText(JSONObject().put("dirs", JSONArray().apply { l.forEach { put(JSONObject().put("path", it.path).put("name", it.name)) } }).toString(2))
+        runCatching { AtomicFiles.write(File(dir, "config.json"), JSONObject().put("dirs", JSONArray().apply { l.forEach { put(JSONObject().put("path", it.path).put("name", it.name)) } }).toString(2)) }
+            .onFailure { Diag.log("MUSIC", "config save failed: ${it.javaClass.simpleName}: ${it.message}") }
         MediaIsolation.invalidate(sourceKey)   // 照片 / 视频 tabs and the 影视 scan leave these folders out
         // tracks of removed folders disappear at once
         val keep = tracks.filter { t -> l.any { inDir(t.path, it.path) } }
@@ -260,10 +261,11 @@ class MusicLib(val sourceKey: String) {
     // ------------------------------------------------------------------ A2 我喜欢 / 最近播放
 
     private fun readIds(name: String): List<String> =
-        runCatching { JSONArray(File(dir, name).readText()).let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() } } }.getOrDefault(emptyList())
+        // 1.7.49（审计 P0-6）：原子写 + 读坏时用备份（以前读坏当空，下次点喜欢就把整个「我喜欢」清掉）
+        AtomicFiles.read(File(dir, name), "MUSIC") { t -> JSONArray(t).let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() } } } ?: emptyList()
     /** Writes the list as it is when the write runs, so an older write finishing late never leaves stale ids on disk. */
     private fun writeIds(name: String, ids: () -> List<String>) {
-        scope.launch { synchronized(this@MusicLib) { runCatching { File(dir, name).writeText(JSONArray(ids()).toString()) }.onFailure { Diag.e("MUSIC", it) } } }   // 同步
+        scope.launch { synchronized(this@MusicLib) { runCatching { AtomicFiles.write(File(dir, name), JSONArray(ids()).toString()) }.onFailure { Diag.e("MUSIC", it) } } }   // 同步
     }
     /** Main thread. Returns true when the track is now a favourite. */
     fun toggleFav(id: String): Boolean {

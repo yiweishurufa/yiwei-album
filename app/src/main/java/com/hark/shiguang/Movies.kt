@@ -55,14 +55,15 @@ class MovieLib(val sourceKey: String) {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
             loadFixes()
-            val d = suspendRunCatching { JSONObject(File(dir, "config.json").readText()).optJSONArray("dirs")?.objs().orEmpty().map { MovieDir(it.optString("path"), it.optString("name"), it.optString("kind", "auto")) } }.getOrNull()
-            val l = suspendRunCatching { JSONArray(File(dir, "library.json").readText()).objs().map(MovieItem::of).distinctBy { it.id } }.getOrDefault(emptyList())
+            // 1.7.49（审计 P0-6）：这些文件都改成原子写；读坏时用备份（以前读坏当空，下次保存把进度 / 影视库清空）
+            val d = suspendRunCatching { AtomicFiles.read(File(dir, "config.json"), "MOVIES") { JSONObject(it) }!!.optJSONArray("dirs")?.objs().orEmpty().map { MovieDir(it.optString("path"), it.optString("name"), it.optString("kind", "auto")) } }.getOrNull()
+            val l = suspendRunCatching { AtomicFiles.read(File(dir, "library.json"), "MOVIES") { JSONArray(it) }!!.objs().map(MovieItem::of).distinctBy { it.id } }.getOrDefault(emptyList())
             suspendRunCatching {
-                val o = JSONObject(File(dir, "progress.json").readText())
+                val o = AtomicFiles.read(File(dir, "progress.json"), "MOVIES") { JSONObject(it) } ?: return@suspendRunCatching
                 o.keys().forEach { k -> o.optJSONObject(k)?.let { progress.putIfAbsent(k, Progress(it.optLong("p"), it.optLong("d"), it.optLong("t"))) } }
             }
             suspendRunCatching {
-                val o = JSONObject(File(dir, "shows.json").readText())
+                val o = AtomicFiles.read(File(dir, "shows.json"), "MOVIES") { JSONObject(it) } ?: return@suspendRunCatching
                 o.keys().forEach { k -> o.optString(k).takeIf { it.isNotEmpty() }?.let { lastEp.putIfAbsent(k, it) } }
             }
             withContext(Dispatchers.Main) {
@@ -80,15 +81,16 @@ class MovieLib(val sourceKey: String) {
     fun saveDirs(l: List<MovieDir>) {
         dirsTouched = true
         dirs = l
-        File(dir, "config.json").writeText(JSONObject().put("dirs", JSONArray().apply { l.forEach { put(JSONObject().put("path", it.path).put("name", it.name).put("kind", it.kind)) } }).toString(2))
+        runCatching { AtomicFiles.write(File(dir, "config.json"), JSONObject().put("dirs", JSONArray().apply { l.forEach { put(JSONObject().put("path", it.path).put("name", it.name).put("kind", it.kind)) } }).toString(2)) }
+            .onFailure { Diag.log("MOVIES", "config save failed: ${it.javaClass.simpleName}: ${it.message}") }
         MediaIsolation.invalidate(sourceKey)   // 1.0.1 #2: 照片/视频 tabs leave these folders out
     }
 
-    @Synchronized private fun saveLib() { runCatching { File(dir, "library.json").writeText(JSONArray().apply { items.toList().forEach { put(it.json()) } }.toString()) } }
+    @Synchronized private fun saveLib() { runCatching { AtomicFiles.write(File(dir, "library.json"), JSONArray().apply { items.toList().forEach { put(it.json()) } }.toString()) } }
 
     private fun saveProgress() = runCatching {
         val o = JSONObject(); progress.forEach { (k, v) -> o.put(k, JSONObject().put("p", v.pos).put("d", v.dur).put("t", v.at)) }
-        File(dir, "progress.json").writeText(o.toString())
+        AtomicFiles.write(File(dir, "progress.json"), o.toString())
     }
 
     fun progressOf(path: String): Progress? { version; return progress[path] }
@@ -140,7 +142,7 @@ class MovieLib(val sourceKey: String) {
     fun setLastEpisode(showId: String, path: String) {
         if (showId.isEmpty() || path.isEmpty() || lastEp[showId] == path) return
         lastEp[showId] = path
-        runCatching { File(dir, "shows.json").writeText(JSONObject().apply { lastEp.forEach { (k, v) -> put(k, v) } }.toString()) }
+        runCatching { AtomicFiles.write(File(dir, "shows.json"), JSONObject().apply { lastEp.forEach { (k, v) -> put(k, v) } }.toString()) }
         version++
     }
 
@@ -168,7 +170,7 @@ class MovieLib(val sourceKey: String) {
 
     fun item(id: String): MovieItem? = items.firstOrNull { it.id == id }
 
-    fun clearCache() { job?.cancel(); items.clear(); File(dir, "library.json").delete(); imgDir.deleteRecursively(); version++ }
+    fun clearCache() { job?.cancel(); items.clear(); AtomicFiles.delete(File(dir, "library.json")); imgDir.deleteRecursively(); version++ }
 
     // ---------------------------------------------------------------- scan
 
@@ -485,11 +487,11 @@ class MovieLib(val sourceKey: String) {
     // manual fixes survive 清空影视库 / rescans: item id → (kind, tmdb id)
     private val fixes = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Int>>()
     private fun loadFixes() = runCatching {
-        val o = JSONObject(File(dir, "fixes.json").readText())
+        val o = AtomicFiles.read(File(dir, "fixes.json"), "MOVIES") { JSONObject(it) } ?: return@runCatching
         o.keys().forEach { k -> o.optJSONObject(k)?.let { fixes[k] = it.optString("k", "movie") to it.optInt("id") } }
     }
     private fun saveFixes() = runCatching {
-        File(dir, "fixes.json").writeText(JSONObject().apply { fixes.forEach { (k, v) -> put(k, JSONObject().put("k", v.first).put("id", v.second)) } }.toString())
+        AtomicFiles.write(File(dir, "fixes.json"), JSONObject().apply { fixes.forEach { (k, v) -> put(k, JSONObject().put("k", v.first).put("id", v.second)) } }.toString())
     }
 }
 

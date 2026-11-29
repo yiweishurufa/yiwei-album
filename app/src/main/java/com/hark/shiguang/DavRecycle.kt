@@ -40,12 +40,13 @@ object DavRecycle {
     private fun file(acc: String) = File(App.ctx.filesDir, "dav/$acc/recycle.json").apply { parentFile?.mkdirs() }
 
     @Synchronized fun list(acc: String): List<Entry> = cache.getOrPut(acc) {
-        runCatching { JSONArray(file(acc).readText()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Entry::of) } } }.getOrDefault(emptyList())
+        // 1.7.49（审计 P0-6）：原子写 + 读坏时用备份（清单丢了，移进回收目录的文件就再也看不到、到期也不会清）
+        AtomicFiles.read(file(acc), "DAVRECYCLE") { t -> JSONArray(t).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Entry::of) } } } ?: emptyList()
     }
 
     @Synchronized private fun save(acc: String, l: List<Entry>) {
         cache[acc] = l
-        runCatching { file(acc).writeText(JSONArray().apply { l.forEach { put(it.json()) } }.toString()) }
+        runCatching { AtomicFiles.write(file(acc), JSONArray().apply { l.forEach { put(it.json()) } }.toString()) }.onFailure { Diag.log("DAVRECYCLE", "save failed: ${it.javaClass.simpleName}: ${it.message}") }
     }
 
     /** Paths still at their original place but deleted in the app (hidden from the timeline). */

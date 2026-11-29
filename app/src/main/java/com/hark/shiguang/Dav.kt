@@ -362,16 +362,17 @@ class DavLib(val accountId: String) {
     private fun writeIndex(l: List<CloudEntry>): Boolean = runCatching { IndexStore.write(dir, l) }.isSuccess
 
     private fun loadMeta() = runCatching {
-        val o = JSONObject(File(dir, "meta.json").readText())
+        // 1.7.49（审计 P0-6）：原子写 + 读坏时用备份
+        val o = AtomicFiles.read(File(dir, "meta.json"), "DAV") { JSONObject(it) } ?: return@runCatching
         o.keys().forEach { k -> meta[k] = Meta.of(o.getJSONObject(k)) }
     }
 
     fun saveMeta() = runCatching {
         val o = JSONObject(); meta.forEach { (k, v) -> o.put(k, v.json()) }
-        File(dir, "meta.json").writeText(o.toString())
+        AtomicFiles.write(File(dir, "meta.json"), o.toString())
     }
 
-    fun clearCache() { File(dir, "folders.json").delete(); IndexStore.clear(dir); fullyLoaded = false; File(dir, "meta.json").delete(); meta.clear(); photos.clear(); loadState = LoadState.NOT_LOADED }
+    fun clearCache() { File(dir, "folders.json").delete(); IndexStore.clear(dir); fullyLoaded = false; AtomicFiles.delete(File(dir, "meta.json")); meta.clear(); photos.clear(); loadState = LoadState.NOT_LOADED }
 
     // ---------------------------------------------------------------- virtual albums (manifest in WebDAV root)
     suspend fun refreshAlbums() {

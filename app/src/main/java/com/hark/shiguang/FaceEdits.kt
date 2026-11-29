@@ -31,8 +31,9 @@ class FaceEdits(private val dir: File) {
     @Synchronized private fun load() {
         if (loaded) return
         loaded = true
+        // 1.7.49（审计 P0-6）：原子写 + 读坏时用备份（以前读坏当空，下次保存把人物合并 / 命名分组全清掉）
         runCatching {
-            val o = JSONObject(File(dir, "edits.json").readText())
+            val o = AtomicFiles.read(File(dir, "edits.json"), "FACES") { JSONObject(it) } ?: return@runCatching
             o.optJSONObject("g")?.let { g -> g.keys().forEach { group[it] = g.getString(it) } }
             o.optJSONArray("x")?.let { a -> for (i in 0 until a.length()) excluded.add(a.getString(i)) }
             o.optJSONObject("xf")?.let { x -> x.keys().forEach { excludedFrom[it] = x.getString(it) } }
@@ -47,7 +48,7 @@ class FaceEdits(private val dir: File) {
         val xf = JSONObject(); excludedFrom.forEach { (k, v) -> xf.put(k, v) }
         val o = JSONObject().put("g", g).put("x", JSONArray(excluded.toList())).put("xf", xf).put("h", JSONArray(hidden.toList()))
         if (cover.isNotEmpty()) { val c = JSONObject(); cover.forEach { (k, v) -> c.put(k, v) }; o.put("c", c) }
-        File(dir, "edits.json").writeText(o.toString())
+        AtomicFiles.write(File(dir, "edits.json"), o.toString())
     }
 
     @Synchronized fun clear() { group.clear(); excluded.clear(); excludedFrom.clear(); hidden.clear(); cover.clear(); loaded = true }
