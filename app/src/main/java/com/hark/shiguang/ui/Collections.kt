@@ -57,7 +57,7 @@ internal fun CollectionsTab(dav: Boolean) {
     var media by remember { mutableStateOf<List<MediaCategory>?>(null) }
     var fnMemories by remember { mutableStateOf<List<MemoryGroup>>(emptyList()) }
     if (!dav) {
-        LaunchedEffect(Unit) { if (HomeState.albums == null) runCatching { Repo.albums() }.onSuccess { HomeState.albums = it } }
+        FnAlbums.Ensure("合集页")   // 1.7.44：失败 / 超时显示原因 + 重试；改过相册（列表被清空）后自动补拉
         EnsureFnPersons("合集页")   // 1.7.39：失败显示原因 + 重试；1.7.42：状态被清空后自动补拉
         LaunchedEffect(Unit) { if (HomeState.places == null) loadPlacesWithRetry() }
         LaunchedEffect(Unit) { scene = runCatching { NasX.smartCategories("scene") }.getOrDefault(emptyList()) }
@@ -155,7 +155,8 @@ private fun FnAlbumsRow() {
             Nav.push(Route.Collection("最近添加", "", PhotoSource(grouped = false) { o, l -> Repo.photos(Repo.FAR_START, Repo.FAR_END, o, l, mode = "createdAt") }))
         } }
         item(key = "hidden") { CoverTile("隐藏相册", "", null, KI.lock(), index = 2) { Nav.push(Route.X(ExtScreen.HiddenAlbum)) } }
-        if (albums == null) items(3) { CoverTileSkeleton() }
+        if (albums == null && FnAlbums.error != null) item(key = "err") { LoadFailTile(FnAlbums.error.orEmpty()) { FnAlbums.request("合集页·重试", force = true) } }
+        else if (albums == null) items(3) { CoverTileSkeleton() }
         else itemsIndexed(albums, key = { _, a -> "a" + a.id }) { i, a -> CoverTile(a.name, if (a.photos + a.videos > 0) "${a.photos + a.videos} 项" else "空相册", a.poster, index = i + 3) { openAlbum(a) } }
     }
 }

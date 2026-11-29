@@ -495,9 +495,11 @@ fun <T> CreateAlbumDialog(onDismiss: () -> Unit, create: suspend (String) -> T, 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumPicker(onDismiss: () -> Unit, onPick: (Album) -> Unit) {
-    var albums by remember { mutableStateOf(HomeState.albums) }
+    // 1.7.44：共用 FnAlbums 加载器（以前失败只会一直转圈）。打开面板时强制拉一次最新列表，先显示缓存
+    val albums = HomeState.albums
     var creating by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { runCatching { Repo.albums() }.onSuccess { albums = it; HomeState.albums = it } }
+    FnAlbums.Ensure("加入相册")
+    LaunchedEffect(Unit) { FnAlbums.request("加入相册", force = true) }
     AppBottomSheet(onDismissRequest = onDismiss, containerColor = C.Surface) {
         Text("加入相册", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp), contentPadding = PaddingValues(bottom = 30.dp)) {
@@ -508,7 +510,11 @@ fun AlbumPicker(onDismiss: () -> Unit, onPick: (Album) -> Unit) {
                 }
             }
             val l = albums
-            if (l == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Accent, modifier = Modifier.size(24.dp)) } }
+            val err = FnAlbums.error
+            if (l == null && err != null) item {
+                PeopleNote("$err 也可以先新建相册。", "重试", danger = true) { FnAlbums.request("加入相册·重试", force = true) }
+            }
+            else if (l == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = C.Accent, modifier = Modifier.size(24.dp)) } }
             else items(l, key = { it.id }) { a ->
                 Row(Modifier.fillMaxWidth().clickable { onPick(a) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(C.Surface2), contentAlignment = Alignment.Center) {

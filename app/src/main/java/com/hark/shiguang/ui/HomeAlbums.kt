@@ -62,9 +62,9 @@ internal fun AlbumsTab(dav: Boolean, onBack: (() -> Unit)? = null) {
     fun load() = scope.launch {
         err = null
         if (dav) { lib?.refreshAlbums(); lib?.refreshFolders() }
-        else runCatching { Repo.albums() }.onSuccess { HomeState.albums = it }.onFailure { err = it.message }
+        else FnAlbums.request("相册页·重试", force = true)   // 1.7.44：共用加载器（失败 / 超时有出口，改相册后被清空会自动补拉）
     }
-    LaunchedEffect(dav, lib) { if (dav) { lib?.ensure() } else if (HomeState.albums == null) load() }
+    if (dav) LaunchedEffect(lib) { lib?.ensure() } else FnAlbums.Ensure("相册页")
     val grid = rememberMemGrid(if (dav) "dav-albums-${lib?.accountId}" else "fn-albums-${NasAccounts.currentId}")
     Column(Modifier.fillMaxSize()) {
         // 用户口述 3：从「合集 → 相册 全部」进来时顶栏是返回 + 新建，不再显示来源切换和图库 | 合集
@@ -138,7 +138,8 @@ internal fun AlbumsTab(dav: Boolean, onBack: (() -> Unit)? = null) {
                     AlbumTile("回收站", "删除的照片 30 天内可恢复", null, icon = LI.trash()) { Nav.push(Route.Recycle) }
                 }
                 val albums = HomeState.albums
-                if (albums == null && err != null) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.height(420.dp)) { ErrorState(err, onRetry = { load() }) } }
+                val albumsErr = err ?: FnAlbums.error
+                if (albums == null && albumsErr != null) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.height(420.dp)) { ErrorState(albumsErr, onRetry = { load() }) } }
                 else if (albums == null) items(4) { Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(C.Card)).background(shimmerBrush())) }
                 else {
                     item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("我的相册", "${albums.size} 个 · 长按管理") }

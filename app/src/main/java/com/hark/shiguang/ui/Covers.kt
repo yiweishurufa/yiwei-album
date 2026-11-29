@@ -170,6 +170,18 @@ fun FoldHeader(title: String, count: String, open: Boolean, onFold: () -> Unit, 
 }
 
 /** 封面加载中的占位：形状与真实卡片一致（DESIGN 阶段 7「骨架屏形状与真实布局一致」）。 */
+/**
+ * 1.7.44：横滑封面行加载失败时的那一格（代替一直转的骨架）：原因 + 「重试」。与封面同高同圆角，放在行里不挤掉前面的固定入口。
+ */
+@Composable
+fun LoadFailTile(message: String, onRetry: () -> Unit) {
+    Column(Modifier.width(CoverSize.cardW + 40.dp).height(CoverSize.tile).clip(RoundedCornerShape(Radius.l)).background(C.Surface)
+        .padding(horizontal = Space.m, vertical = Space.s), verticalArrangement = Arrangement.SpaceBetween) {
+        Text(message, style = MaterialTheme.typography.bodySmall, color = C.Sub, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        QuietButton("重试", C.Accent, Modifier.align(Alignment.End), onRetry)
+    }
+}
+
 @Composable
 fun CoverTileSkeleton() {
     Column(Modifier.width(CoverSize.tile)) {
