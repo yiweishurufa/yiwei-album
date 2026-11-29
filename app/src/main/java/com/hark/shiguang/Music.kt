@@ -146,6 +146,10 @@ class MusicLib(val sourceKey: String) {
     @Volatile private var dirsTouched = false
     private var job: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** 1.7.43：手动刷新时正好有一轮（自动）扫描在跑：记下来，这轮结束后立刻按手动再跑一次（以前直接什么都不做）。 */
+    @Volatile private var pendingManual = false
+    /** 1.7.43：手动刷新 / 重新扫描后的联网补全结果（界面弹一次提示后清空）。 */
+    var onlineNote by mutableStateOf<String?>(null)
 
     val kind: String get() = sourceKey.substringBefore(':')
     val accountId: String get() = sourceKey.substringAfter(':')
@@ -358,15 +362,24 @@ class MusicLib(val sourceKey: String) {
     val retryBook: RetryBook get() = RetryBooks.of(File(dir, "retry.json"))
 
     /** [rescrape]: read every file's tags again (设置 → 重新刮削). */
-    fun scan(rescrape: Boolean = false, quiet: Boolean = false, manual: Boolean = !quiet || rescrape, reason: String = if (manual) "手动" else "自动") {
-        if (job?.isActive == true) return
+    /** 返回 false = 已有一轮在跑（[manual] 时这轮结束后会自动再按手动跑一次）。 */
+    fun scan(rescrape: Boolean = false, quiet: Boolean = false, manual: Boolean = !quiet || rescrape, reason: String = if (manual) "手动" else "自动"): Boolean {
+        if (job?.isActive == true) {
+            if (manual) { pendingManual = true; Diag.log("MUSIC", "scan ($reason) requested while another scan runs → runs right after it") }
+            return false
+        }
+        Diag.log("MUSIC", "scan start ($reason): manual=$manual quiet=$quiet rescrape=$rescrape online=${MusicPrefs.online} ${tracks.size} cached tracks")
         ensure()
         job = scope.launch {
             awaitReady()
             withContext(Dispatchers.Main) { scanning = true; this@MusicLib.quiet = quiet; error = null; done = 0; total = 0; found = 0; phase = "正在列出音乐文件" }
             val t0 = System.currentTimeMillis()
             val book = retryBook
-            if (manual) book.reset()
+            if (manual) {
+                book.reset()
+                // 1.7.43：手动刷新时「查过没有歌词」的记号也清掉，播放时立即重新联网找歌词
+                runCatching { lyricsDir.listFiles { f -> f.name.endsWith(".none") }?.forEach { it.delete() } }
+            }
             var newFiles = 0; var readOk = 0; var readFail = 0; var deferred = 0
             try {
                 val files = ArrayList<Pair<FsEntry, String>>()           // audio file, folder
@@ -423,12 +436,23 @@ class MusicLib(val sourceKey: String) {
                 if (failed.get() > 0) Diag.log("MUSIC", "tags: ${failed.get()} of ${todo.size} files could not be read this time (kept unread, retried after backoff)")
 
                 // online completion: only what is missing, never overwrites tags; failures are silent
+                if (!MusicPrefs.online) {
+                    Diag.log("MUSIC", "online completion off (设置 → 影音设置 → 联网补全)")
+                    if (manual) withContext(Dispatchers.Main) { onlineNote = "「音乐联网补全」已关闭，没有联网找封面和歌词。可以在设置 → 影音设置里打开。" }
+                }
                 if (MusicPrefs.online) {
                     // 1.7.33：先按整个曲库算好规范歌手名，联网时用「张杰」而不是「01张杰」去搜
                     MusicNames.update(tracks.toList())
                     val nowOn = System.currentTimeMillis()
                     // 1.7.32：旧规则查过但没有封面的歌（多半是歌名带「07-」之类没对上），按新规则再查一次（onVer 记下，之后不再重复）
-                    val need = tracks.filter { Music.needsOnline(it) && book.eligible("on:" + it.id, manual, nowOn) }
+                    // 1.7.43：手动（下拉刷新 / 重新扫描）时，还缺封面的歌不管以前查没查过都再查一次
+                    val all = tracks.toList()
+                    val wanted = all.filter { Music.needsOnline(it, manual) }
+                    val need = wanted.filter { book.eligible("on:" + it.id, manual, nowOn) }
+                    Diag.log("MUSIC", "online: ${all.size} tracks, ${wanted.size} need completion, ${wanted.size - need.size} waiting for backoff, ${need.size} to query now (manual=$manual)")
+                    val hits = java.util.concurrent.atomic.AtomicInteger(0); val misses = java.util.concurrent.atomic.AtomicInteger(0)
+                    val fails = java.util.concurrent.atomic.AtomicInteger(0); var lastFail = ""
+                    val logged = java.util.concurrent.atomic.AtomicInteger(0)
                     var seedPhotos: Map<String, String> = emptyMap()
                     if (need.isNotEmpty()) {
                         withContext(Dispatchers.Main) { total = need.size; done = 0; phase = "正在联网补全封面和信息" }
@@ -442,8 +466,17 @@ class MusicLib(val sourceKey: String) {
                                 launch {
                                     g2.withPermit {
                                         // 1.7.16：联网出异常时不记为「已补全」，下次扫描再试（查无结果才记）
-                                        val n = runCatching { MusicOnline.complete(this@MusicLib, t, albumArt, urlArt, artistArt) }
-                                            .fold({ book.ok("on:" + t.id); it.copy(online = true, onVer = Music.ONLINE_VER) }, { e -> book.fail("on:" + t.id); Diag.log("MUSIC", "online completion failed, retry after backoff: ${e.javaClass.simpleName} ${e.message?.take(80)}"); t })
+                                        val tr = StringBuilder()
+                                        val n = runCatching { MusicOnline.complete(this@MusicLib, t, albumArt, urlArt, artistArt, tr) }
+                                            .fold({ r ->
+                                                book.ok("on:" + t.id)
+                                                if (Music.gotSomething(t, r)) hits.incrementAndGet() else misses.incrementAndGet()
+                                                r.copy(online = true, onVer = Music.ONLINE_VER)
+                                            }, { e ->
+                                                book.fail("on:" + t.id); fails.incrementAndGet(); lastFail = FriendlyError.message(e.message, "联网失败")
+                                                tr.append(" → 失败，稍后重试：${e.javaClass.simpleName} ${e.message?.take(80)}"); t
+                                            })
+                                        if (logged.incrementAndGet() <= Music.ONLINE_LOG_CAP) Diag.log("MUSIC", "online「${t.displayTitle}」/ ${t.artist.ifBlank { "?" }}：$tr")
                                         b2.add(n)
                                     }
                                 }
@@ -453,6 +486,8 @@ class MusicLib(val sourceKey: String) {
                         book.save()
                         seedPhotos = artistArt
                     }
+                    Diag.log("MUSIC", "online done: ${hits.get()} found, ${misses.get()} not found, ${fails.get()} failed" + if (lastFail.isNotEmpty()) " (last: $lastFail)" else "")
+                    if (manual) withContext(Dispatchers.Main) { onlineNote = Music.onlineSummary(need.size, hits.get(), misses.get(), fails.get(), lastFail) }
                     MusicNames.update(tracks.toList())
                     runCatching { fetchArtistPhotos(seedPhotos) }.onFailure { if (it is CancellationException) throw it; Diag.e("MUSIC", it) }
                 }
@@ -468,7 +503,14 @@ class MusicLib(val sourceKey: String) {
         // 1.7.30：扫描被取消（清除缓存、账号移除）时上面那行复位不会执行，scanning 一直是 true：下拉刷新失效、页内一直显示「正在扫描」。
         // 只在异常结束、且没有新的扫描接上时复位。
         val j = job
-        j?.invokeOnCompletion { e -> if (e != null) android.os.Handler(android.os.Looper.getMainLooper()).post { if (job === j || job?.isActive != true) { scanning = false; this@MusicLib.quiet = false; phase = "" } } }
+        j?.invokeOnCompletion { e ->
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (e != null && (job === j || job?.isActive != true)) { scanning = false; this@MusicLib.quiet = false; phase = "" }
+                // 1.7.43：这轮在跑时用户下拉刷新过 → 立刻按手动再跑一次
+                if (pendingManual && job?.isActive != true) { pendingManual = false; scan(quiet = true, manual = true, reason = "下拉刷新（上一轮扫描结束后）") }
+            }
+        }
+        return true
     }
 
     /** Collects scanned tracks and applies them to [tracks] about once a second (one recomposition per batch, not per song). */
@@ -649,7 +691,7 @@ class MusicLib(val sourceKey: String) {
         if (!MusicPrefs.online) return@withContext null
         val r = try { MusicOnline.lyrics(t) } catch (e: java.io.IOException) { Diag.log("MUSIC", "online lyrics failed (will retry next time): ${e.message?.take(80)}"); return@withContext null }
             catch (e: Exception) { Diag.e("MUSIC", e); return@withContext null }
-        if (r == null || r.text.isBlank()) { runCatching { none.writeText(NONE_V) }; null }
+        if (r == null || r.text.isBlank()) { Diag.log("MUSIC", "online lyrics: none for「${t.displayTitle}」/ ${t.artist.ifBlank { "?" }} (query「${MusicOnline.queryOf(t).title}」)"); runCatching { none.writeText(NONE_V) }; null }
         else { runCatching { net.writeText(r.text) }; none.delete(); pruneCaches(); Diag.log("MUSIC", "online lyrics from ${r.from}, synced=${r.synced}"); r.text }
     }
 
@@ -671,9 +713,11 @@ class MusicLib(val sourceKey: String) {
         val siblings = runCatching { fs.list(t.folder) }.getOrDefault(emptyList()).filter { !it.isDir }
         var n = readTags(t.copy(artPath = null, online = false, onVer = 0), siblings, HashMap())
         if (MusicPrefs.online) {
-            n = MusicOnline.complete(this@MusicLib, n, HashMap()).copy(online = true, onVer = Music.ONLINE_VER)
+            val tr = StringBuilder()
+            try { n = MusicOnline.complete(this@MusicLib, n, HashMap(), trace = tr).copy(online = true, onVer = Music.ONLINE_VER) }
+            finally { Diag.log("MUSIC", "rematch「${t.displayTitle}」/ ${t.artist.ifBlank { "?" }}：$tr") }
             retryBook.ok("on:" + t.id); retryBook.save()
-        }
+        } else Diag.log("MUSIC", "rematch「${t.displayTitle}」: online completion off, tags re-read only")
         replaceTrack(n)
         n
     }
@@ -759,15 +803,35 @@ object Music {
     /**
      * 联网匹配规则版本。2 = 1.7.32 歌名先清洗、加 QQ 音乐、翻唱封面规则；3 = 1.7.33 歌手名也先规范（「01张杰」按「张杰」搜、
      * 「08素颜 / 许嵩」对调后按「素颜 / 许嵩」搜），「未知艺术家」高分匹配时记下联网歌手。
+     * 4 = 1.7.43：网易云 / QQ 音乐返回错误码（反爬、限流）时以前被当成「查过、没有结果」记下、之后不再查——升级后没有封面的歌再查一次。
      */
-    const val ONLINE_VER = 3
+    const val ONLINE_VER = 4
+
+    /** 每次扫描最多写多少行逐首的 [MUSIC] 联网日志（曲库很大时不把诊断日志撑爆）。 */
+    const val ONLINE_LOG_CAP = 300
+
+    /** 这次联网有没有拿到东西（封面、专辑、歌手、年份任一新增）。 */
+    fun gotSomething(before: Track, after: Track): Boolean =
+        (before.artPath == null && after.artPath != null) || (before.album.isBlank() && after.album.isNotBlank()) ||
+            (before.artist.isBlank() && after.artist.isNotBlank()) || (before.onlineArtist.isBlank() && after.onlineArtist.isNotBlank()) ||
+            (before.year == 0 && after.year != 0)
+
+    /** 手动刷新后的一句话结果（单测）。 */
+    fun onlineSummary(queried: Int, found: Int, missed: Int, failed: Int, lastFail: String): String = when {
+        queried == 0 -> "封面和信息都已齐全，没有需要联网补全的歌"
+        failed == queried -> "联网补全 $failed 首都没成功（${lastFail.ifEmpty { "联网失败" }}）。稍后会自动再试，也可以再下拉刷新"
+        else -> "联网补全 $queried 首：配上 $found 首" + (if (missed > 0) "，$missed 首没找到可信的结果" else "") +
+            if (failed > 0) "，$failed 首没成功（${lastFail.ifEmpty { "联网失败" }}），稍后再试" else ""
+    }
     /**
      * 这首歌要不要联网补全：没查过、且缺封面 / 专辑 / 标签；或者旧规则查过却没拿到封面（升级后按新规则只再查一次）；
      * 或者（1.7.33）旧规则查过、歌手还是「未知」的（只再查一次，onVer 记下后不再重复）。
      */
-    fun needsOnline(t: Track): Boolean {
+    fun needsOnline(t: Track, manual: Boolean = false): Boolean {
         val missing = !t.tagged || t.artPath == null || t.album.isBlank()
         if (!t.online) return missing
+        // 1.7.43：手动刷新时，查过但还是没有封面的歌再查一次（以前查过一次就永远跳过，下拉刷新什么都不做）
+        if (manual && t.artPath == null) return true
         if (t.onVer >= ONLINE_VER) return false
         return t.artPath == null || (t.onlineArtist.isBlank() && MusicArtist.isUnknown(t.artist) && MusicArtist.isUnknown(t.albumArtist) && t.parsedArtist.isBlank())
     }
