@@ -602,6 +602,9 @@ fun SearchScreen() {
         if (q.isNotBlank()) { com.hark.shiguang.SearchHistory.add(q); history = com.hark.shiguang.SearchHistory.load() }
         scope.launch {
             SearchState.loading = true; SearchState.error = null; SearchState.ocrPaths = emptySet()
+            // 1.7.49（审计 P1-1）：搜索中按返回（协程取消）时 suspendRunCatching 往外抛，以前最后一行不执行 →
+            // 全局 SearchState.loading 永远为真，再进搜索页一直是骨架。改成 finally 复位。
+            try {
             suspendRunCatching {
                 if (q.isBlank()) {
                     val (pool, note) = AdvFilter.pool(HomeState.source == "dav")
@@ -635,7 +638,7 @@ fun SearchScreen() {
                     if (extra.isEmpty()) base else base + HomeState.timeline.photos.filter { it.id in extra && base.none { b -> b.id == it.id } }
                 }
             }.map { AdvFilter.apply(it) }.onSuccess { SearchState.results = it }.onFailure { SearchState.error = it.message; SearchState.results = null }
-            SearchState.loading = false
+            } finally { SearchState.loading = false }
         }
     }
     LaunchedEffect(Unit) {
