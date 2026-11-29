@@ -573,7 +573,10 @@ object SearchState {
     var note by mutableStateOf("")
     /** 1.1.0：结果里靠「图中文字」找到的照片（排在最前面，单独一组标注）。 */
     var ocrPaths by mutableStateOf<Set<String>>(emptySet())
-    fun reset() { results = null; error = null; note = ""; ocrPaths = emptySet() }
+    /** 1.7.49（审计 P1-2）：当前这次搜索；新搜索开始时取消上一次。[gen] 只让最新一次写结果。 */
+    var job: kotlinx.coroutines.Job? = null
+    var gen = 0
+    fun reset() { job?.cancel(); job = null; gen++; loading = false; results = null; error = null; note = ""; ocrPaths = emptySet() }
 }
 
 /** 搜索结果分组：靠图中文字找到的在前（标「图中文字」），其余标「其他结果」；没有图中文字命中时和以前一样不分组。 */
@@ -600,15 +603,20 @@ fun SearchScreen() {
         if (q.isBlank() && !AdvFilter.active) { SearchState.reset(); return }
         SearchState.query = q; focus.clearFocus()
         if (q.isNotBlank()) { com.hark.shiguang.SearchHistory.add(q); history = com.hark.shiguang.SearchHistory.load() }
-        scope.launch {
+        // 1.7.49（审计 P1-2）：连续搜两次时以前不取消上一次，慢的那次结果后到会覆盖新的（输入框写「狗」、网格是猫）。
+        // 现在取消上一次，并用代次号只让最新一次写结果 / 说明 / loading。
+        SearchState.job?.cancel()
+        val gen = ++SearchState.gen
+        SearchState.job = scope.launch {
             SearchState.loading = true; SearchState.error = null; SearchState.ocrPaths = emptySet()
+            var note = ""; var ocrPaths = emptySet<String>()
             // 1.7.49（审计 P1-1）：搜索中按返回（协程取消）时 suspendRunCatching 往外抛，以前最后一行不执行 →
             // 全局 SearchState.loading 永远为真，再进搜索页一直是骨架。改成 finally 复位。
             try {
             suspendRunCatching {
                 if (q.isBlank()) {
-                    val (pool, note) = AdvFilter.pool(HomeState.source == "dav")
-                    SearchState.note = note
+                    val (pool, n) = AdvFilter.pool(HomeState.source == "dav")
+                    note = n
                     return@suspendRunCatching pool
                 }
                 val words = q.trim().split(Regex("[\\s,，、。]+")).filter { it.isNotBlank() }
@@ -624,21 +632,25 @@ fun SearchScreen() {
                     val done = lib.aiDone(); val total = lib.imagesCount()
                     val ocrOn = com.hark.shiguang.OcrRunner.enabled
                     val ocrLeft = with(com.hark.shiguang.OcrRunner) { if (ocrOn && countsFor == lib.accountId && this.total > 0 && this.done + noImage < this.total) "图中文字已识别 ${this.done} / ${this.total} 张" else null }
-                    SearchState.note = listOfNotNull(
+                    note = listOfNotNull(
                         if (!exact && res.any { it.cloudPath !in ocrSet }) "没有完全符合的，下面是部分符合的" else null,
                         if (!aiOn) (if (ocrOn) "未配置 AI，只能按地点、文件名和图中文字找" else "未配置 AI，只能按地点和文件名找") else if (done < total) "AI 已整理 $done / $total 张，结果可能不全" else null,
                         ocrLeft,
                     ).joinToString(" · ")
-                    SearchState.ocrPaths = ocrSet
+                    ocrPaths = ocrSet
                     if (ocr.isEmpty()) res else ocr + res.filter { it.cloudPath !in ocrSet }
                 } else {
                     val base = Repo.search(q.trim())
                     val extra = com.hark.shiguang.AiRunner.nasSearchIds(concepts.flatten())
-                    SearchState.note = ""
+                    note = ""
                     if (extra.isEmpty()) base else base + HomeState.timeline.photos.filter { it.id in extra && base.none { b -> b.id == it.id } }
                 }
-            }.map { AdvFilter.apply(it) }.onSuccess { SearchState.results = it }.onFailure { SearchState.error = it.message; SearchState.results = null }
-            } finally { SearchState.loading = false }
+            }.map { AdvFilter.apply(it) }.let { r ->
+                if (gen != SearchState.gen) return@let   // 已有更新的一次搜索
+                r.onSuccess { SearchState.results = it; SearchState.note = note; SearchState.ocrPaths = ocrPaths }
+                    .onFailure { SearchState.error = it.message; SearchState.results = null; SearchState.note = note }
+            }
+            } finally { if (gen == SearchState.gen) SearchState.loading = false }
         }
     }
     LaunchedEffect(Unit) {

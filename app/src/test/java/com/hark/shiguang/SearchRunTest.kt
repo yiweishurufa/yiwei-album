@@ -13,4 +13,15 @@ class SearchRunTest {
         val b = runBody()
         assertTrue("loading 要在 finally 里复位", Regex("""finally \{[^}]*SearchState\.loading = false""").containsMatchIn(b))
     }
+
+    @Test fun previousSearchCancelledAndStaleResultsDropped() {
+        val b = runBody()
+        assertTrue("新搜索先取消上一次", b.contains("SearchState.job?.cancel()"))
+        assertTrue(b.contains("SearchState.job = scope.launch"))
+        assertTrue("写结果前比对代次", b.contains("if (gen != SearchState.gen) return@let"))
+        val before = b.substring(0, b.indexOf(".let { r ->"))
+        assertTrue("计算过程中不直接写全局说明 / 图中文字（旧搜索会串）", !before.contains("SearchState.note =") && !before.contains("SearchState.ocrPaths = ocrSet"))
+        val st = File(root, "ui/Screens.kt").readText().let { it.substring(it.indexOf("object SearchState"), it.indexOf("object SearchState") + 1200) }
+        assertTrue("reset 取消进行中的搜索", st.contains("fun reset() { job?.cancel()"))
+    }
 }
