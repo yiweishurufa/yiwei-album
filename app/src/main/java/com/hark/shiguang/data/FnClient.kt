@@ -275,6 +275,8 @@ data class Photo(
 
 data class Album(val id: Int, val name: String, val photos: Int, val videos: Int, val poster: String?, val range: String)
 data class Person(val id: Int, val name: String, val faceId: Int, val count: Int)
+/** 1.7.39：[Repo.parsePersons] 的结果。[raw] 服务端给的条数，[zero] 因张数为 0 丢掉的条数，[keys] 第一条的字段名（诊断用）。 */
+data class PersonsParse(val list: List<Person>, val raw: Int, val zero: Int, val keys: String)
 data class Place(val country: String, val city: String, val count: Int, val poster: String?)
 data class DayCount(val year: Int, val month: Int, val day: Int, val count: Int)
 
@@ -318,9 +320,42 @@ object Repo {
         val l = j.list().map(Photo::parse); return l to (l.size >= limit)
     }
 
-    suspend fun persons(): List<Person> = FnClient.get("/api/v1/ai-person/list", mapOf("getAll" to true, "limit" to -1, "orderBy" to 0))
-        .list().map { Person(it.optInt("id"), it.optString("name").takeIf { n -> n != "null" }.orEmpty(), it.optInt("faceId"), it.optInt("itemCount")) }
-        .filter { it.count > 0 }
+    /** 1.7.39：人物列表（以前的 persons() 只返回列表）。带原始条数，给 [FACES] 诊断日志用（服务端给了几条、按张数为 0 丢掉几条、字段名）。 */
+    suspend fun personsParsed(): PersonsParse = parsePersons(FnClient.get("/api/v1/ai-person/list", mapOf("getAll" to true, "limit" to -1, "orderBy" to 0)))
+
+    private val PERSON_COUNT_KEYS = listOf("itemCount", "photoCount", "photoNum", "count", "total")
+
+    /**
+     * 1.7.39：人物列表解析（纯函数，有单测）。以前只认 data.list 和 itemCount，字段名一变（或服务端不给张数）
+     * 全部人物都按「0 张」被过滤掉，发现页的人物一栏就静默消失。现在：
+     *  - 列表兼容 data.list / data.persons / data 本身是数组；
+     *  - 张数依次看 itemCount / photoCount / photoNum / count / total，都没有时视为不知道（count = 0）但保留；
+     *  - 只丢掉明确是 0 张的人物（飞牛识别后又删光照片的空人物，和以前一样）；但全部都是 0 张时一个不丢。
+     */
+    internal fun parsePersons(j: JSONObject): PersonsParse {
+        val d = j.opt("data")
+        val arr = when (d) {
+            is JSONArray -> d
+            is JSONObject -> d.optJSONArray("list") ?: d.optJSONArray("persons") ?: d.optJSONArray("items") ?: JSONArray()
+            else -> JSONArray()
+        }
+        val out = ArrayList<Person>()
+        val zeros = ArrayList<Person>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val key = PERSON_COUNT_KEYS.firstOrNull { o.has(it) && !o.isNull(it) }
+            val count = key?.let { o.optInt(it, 0) }
+            val id = if (o.has("id")) o.optInt("id") else o.optInt("personId")
+            val faceId = listOf("faceId", "face_id", "coverFaceId").firstOrNull { o.has(it) && !o.isNull(it) }?.let { o.optInt(it) } ?: 0
+            val name = if (o.isNull("name")) "" else o.optString("name").takeIf { it != "null" }.orEmpty()
+            val p = Person(id, name, faceId, (count ?: 0).coerceAtLeast(0))
+            if (count != null && count <= 0) zeros.add(p) else out.add(p)
+        }
+        val keys = arr.optJSONObject(0)?.keys()?.asSequence()?.toList()?.sorted()?.joinToString(",").orEmpty()
+        // 全部都是 0 张：多半是张数字段的含义变了，而不是真的没有照片——宁可显示出来（张数不显示），也不让整栏消失
+        if (out.isEmpty() && zeros.isNotEmpty()) return PersonsParse(zeros, arr.length(), 0, keys)
+        return PersonsParse(out, arr.length(), zeros.size, keys)
+    }
 
     /** Which parameter shape the server accepted last time (the official name is not documented). */
     private var personShape = -1

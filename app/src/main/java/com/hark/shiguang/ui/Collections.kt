@@ -58,7 +58,7 @@ internal fun CollectionsTab(dav: Boolean) {
     var fnMemories by remember { mutableStateOf<List<MemoryGroup>>(emptyList()) }
     if (!dav) {
         LaunchedEffect(Unit) { if (HomeState.albums == null) runCatching { Repo.albums() }.onSuccess { HomeState.albums = it } }
-        LaunchedEffect(Unit) { if (HomeState.persons == null) runCatching { Repo.persons() }.onSuccess { HomeState.persons = it }.onFailure { HomeState.persons = emptyList() } }
+        LaunchedEffect(Unit) { FnPersons.request("合集页") }   // 1.7.39：失败显示原因 + 重试，不再记成空列表
         LaunchedEffect(Unit) { if (HomeState.places == null) runCatching { Repo.places() }.onSuccess { HomeState.places = it }.onFailure { HomeState.places = emptyList() } }
         LaunchedEffect(Unit) { scene = runCatching { NasX.smartCategories("scene") }.getOrDefault(emptyList()) }
         LaunchedEffect(Unit) { info = runCatching { NasX.smartCategories("information") }.getOrDefault(emptyList()) }
@@ -171,10 +171,14 @@ private fun DavAlbumsRow(lib: DavLib?) {
 @Composable
 private fun PeopleRow() {
     val hidden = FnPersonHide.version.let { FnPersonHide.ids() }
-    val ps = HomeState.persons?.filter { it.id !in hidden }
-    if (ps != null && ps.isEmpty()) { EmptyCard("飞牛相册识别出人脸后，人物会出现在这里。"); return }
+    val all = HomeState.persons
+    val ps = all?.filter { it.id !in hidden }
+    // 1.7.39：失败时显示原因 + 重试（以前失败被当成「没有人物」）
+    val err = HomeState.personsError
+    if (err != null && all.isNullOrEmpty()) { PeopleNote(err, "重试", danger = true) { FnPersons.request("重试", force = true) }; return }
+    if (ps != null && ps.isEmpty() && !HomeState.personsLoading) { EmptyCard(if (all.isNullOrEmpty()) FN_NO_PERSONS else "人物都已在本机隐藏，可以在发现页「已隐藏」里恢复。"); return }
     LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        if (ps == null) items(5) { PersonChipSkeleton() }
+        if (ps.isNullOrEmpty()) items(5) { PersonChipSkeleton() }
         else itemsIndexed(ps, key = { _, p -> p.id }) { i, p ->
             PersonChip(p.name, FnClient.abs("/p/api/v1/stream/face/${p.faceId}"), index = i) { openPerson(p) }
         }

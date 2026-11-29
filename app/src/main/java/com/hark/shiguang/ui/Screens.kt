@@ -224,7 +224,11 @@ object HomeState {
     var timeline by mutableStateOf(TimelineSource())
     var source by mutableStateOf(Store.source)
     var albums by mutableStateOf<List<Album>?>(null)
+    /** 飞牛人物：null = 还没成功拿到过。加载一律走 [FnPersons.request]（1.7.39：失败不再记成空列表）。 */
     var persons by mutableStateOf<List<Person>?>(null)
+    /** 1.7.39：上次加载人物失败的原因（给用户看的话）；成功后清空。 */
+    var personsError by mutableStateOf<String?>(null)
+    var personsLoading by mutableStateOf(false)
     var places by mutableStateOf<List<Place>?>(null)
     private var tabState by mutableIntStateOf(0)
     var tab: Int
@@ -271,7 +275,7 @@ object HomeState {
         if (s == null) clear() else { timeline = s.timeline; albums = s.albums; persons = s.persons; places = s.places }
     }
     fun forget(accountId: String) { snaps.remove(accountId) }
-    fun clear() { timeline = TimelineSource(); albums = null; persons = null; places = null; ScrollMem.reset() }
+    fun clear() { timeline = TimelineSource(); albums = null; persons = null; personsError = null; places = null; ScrollMem.reset() }
     fun useSource(s: String) { source = s; Store.source = s }
 }
 

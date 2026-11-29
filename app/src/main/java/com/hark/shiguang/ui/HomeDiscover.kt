@@ -62,7 +62,7 @@ internal fun DiscoverTab() {
     var menuPerson by remember { mutableStateOf<Person?>(null) }
     var menuPlace by remember { mutableStateOf<Place?>(null) }
     menuPerson?.let { p ->
-        ActionListDialog(p.name.ifEmpty { "未命名人物" }, "${p.count} 张照片", onDismiss = { menuPerson = null }, actions = listOf(
+        ActionListDialog(p.name.ifEmpty { "未命名人物" }, if (p.count > 0) "${p.count} 张照片" else "", onDismiss = { menuPerson = null }, actions = listOf(
             "命名" to { menuPerson = null; HomeState.renamePerson = p },
             "隐藏（路人）" to { menuPerson = null; FnPersonHide.set(p.id, true); toast(ctx, "已在本机隐藏") },
             // 1.7.17 功能审计：删掉「合并 / 移出」——飞牛没有这个接口，点了只弹一句「暂不支持」，是个假选项
@@ -75,7 +75,8 @@ internal fun DiscoverTab() {
         ))
     }
     LaunchedEffect(Unit) { if (HomeState.places == null) runCatching { Repo.places() }.onSuccess { HomeState.places = it }.onFailure { HomeState.places = emptyList() } }
-    LaunchedEffect(Unit) { if (HomeState.persons == null) runCatching { Repo.persons() }.onSuccess { HomeState.persons = it }.onFailure { HomeState.persons = emptyList() } }
+    // 1.7.39：人物统一走 FnPersons（失败显示原因 + 重试，不再记成空列表、整栏消失）
+    LaunchedEffect(Unit) { FnPersons.request("发现页") }
     // 1.0.9: optional AI labelling of NAS photos runs alongside, same ScanPolicy rules (waits instead of quitting)
     // 1.0.2: 重复/相似 detection belongs to 整理 — ask 飞牛 to re-check at most once every 12 h (server-side, incremental)
     LaunchedEffect(Unit) {
@@ -88,6 +89,11 @@ internal fun DiscoverTab() {
     val places = HomeState.places
     var fnMemories by remember { mutableStateOf<List<MemoryGroup>>(emptyList()) }
     LaunchedEffect(HomeState.timeline.days) { fnMemories = runCatching { OnThisDay.loadFn(HomeState.timeline, NasAccounts.currentId) }.getOrDefault(emptyList()) }
+    // 1.7.39：飞牛发现页下拉刷新——重新拉人物和地点（以前没有，人物没出来时只能杀掉 App 重进）
+    PullRefreshBox(enabled = !HomeState.personsLoading, onRefresh = {
+        FnPersons.request("下拉刷新", force = true)
+        Ops.launch { runCatching { Repo.places() }.onSuccess { HomeState.places = it } }
+    }) {
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = homeListBottom() + 30.dp)) {
         item { TopSwitch(search = SearchScope.None) }   // 发现页有自己的搜索框，顶栏不再重复一个搜索图标
         item { BigTitle("发现", "") }
@@ -96,15 +102,24 @@ internal fun DiscoverTab() {
         item { ZoneHeader("回忆", rise = 1) }
         item { MemoriesRow(fnMemories) }
         val hiddenIds = FnPersonHide.version.let { FnPersonHide.ids() }
-        val ps = HomeState.persons.orEmpty().filter { it.id !in hiddenIds }
-        if (ps.isNotEmpty() || hiddenIds.isNotEmpty()) {
-            item { RowHeader("人物", "${ps.size} 位", extra = if (hiddenIds.isNotEmpty()) ("已隐藏 ${hiddenIds.size}" to { Nav.push(Route.X(ExtScreen.FnHiddenPersons)) }) else null) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        val all = HomeState.persons
+        val ps = all.orEmpty().filter { it.id !in hiddenIds }
+        val err = HomeState.personsError
+        // 1.7.39：人物一栏常驻（以前只在有人物时显示，加载失败 / 为空时整栏静默消失）：加载中骨架、失败原因 + 重试、为空说明
+        item { RowHeader("人物", if (ps.isNotEmpty()) "${ps.size} 位" else "", extra = if (hiddenIds.isNotEmpty()) ("已隐藏 ${hiddenIds.size}" to { Nav.push(Route.X(ExtScreen.FnHiddenPersons)) }) else null) }
+        item {
+            when {
+                ps.isNotEmpty() -> LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     itemsIndexed(ps, key = { _, p -> p.id }) { i, p ->
                         PersonChip(p.name, FnClient.abs("/p/api/v1/stream/face/${p.faceId}"), index = i, onLong = { menuPerson = p }) { openPerson(p) }
                     }
                 }
+                err != null && all.isNullOrEmpty() -> PeopleNote(err, "重试", danger = true) { FnPersons.request("重试", force = true) }
+                all == null || HomeState.personsLoading -> LazyRow(contentPadding = PaddingValues(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs), userScrollEnabled = false) {
+                    items(5) { PersonChipSkeleton() }
+                }
+                all.isNotEmpty() -> PeopleNote("人物都已在本机隐藏，点右上角「已隐藏」可以恢复。")
+                else -> PeopleNote(FN_NO_PERSONS, "刷新") { FnPersons.request("刷新", force = true) }
             }
         }
         // 地点：没有地点时整块不显示；地图入口只留标题右侧这一个
@@ -134,6 +149,7 @@ internal fun DiscoverTab() {
         }
         // 1.7.29：删掉「工具」区的折叠行「文件夹 · 回收站 · 传输」（用户 11-28 同意）。文件夹、回收站移到「相册」页
         // （和最近添加 / 隐藏相册并列）；传输队列在设置 → 备份顶栏、上传后自动打开、下载提示条的「查看」。
+    }
     }
 }
 
@@ -180,9 +196,16 @@ internal fun DavDiscoverTab() {
     val fl = remember(lib) { Faces.lib(lib.accountId) }
     // Only new photos are processed: both runners return at once when everything is already done.
     LaunchedEffect(lib) {
+        // 1.7.39：人物先按本机索引聚类，不等 ensure() 里的联网刷新（根目录列表、虚拟相册清单）结束——
+        // WebDAV 慢或连不上时，以前要等这些请求超时才出人物，期间人物一栏一直是空的。照片读进来（数量变化）就重算一次（签名不变则跳过）。
+        launch {
+            androidx.compose.runtime.snapshotFlow { lib.photos.size }.distinctUntilChanged().collect { n ->
+                if (n > 0 && fl.faces.isNotEmpty()) { delay(400); Faces.clusterNow(fl, lib, "发现页·索引 $n 项") }
+            }
+        }
         lib.ensure()
         // 用户 2026-10-24 要求排查：聚类放到后台，打开发现页不再卡一下
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { fl.cluster(lib) }
+        Faces.clusterNow(fl, lib, "发现页", force = fl.persons.isEmpty())
         // 1.0.9: AI labelling starts together with analysis and faces; it waits for the ScanPolicy conditions by itself
         if (!ScanPolicy.paused) ScanStarter.startAll(ctx, lib, manual = false)
     }
@@ -199,6 +222,8 @@ internal fun DavDiscoverTab() {
     var mergeFrom by remember { mutableStateOf<com.hark.shiguang.FacePerson?>(null) }
     var menuPlace by remember { mutableStateOf<Pair<String, List<Photo>>?>(null) }
     val list = rememberMemList("dav-discover-" + lib.accountId)
+    // 1.7.39：WebDAV 发现页下拉刷新 = 立即识别还没识别的照片（不看 Wi-Fi / 充电）+ 重新归类人物
+    PullRefreshBox(enabled = !fl.running, onRefresh = { Faces.refresh(ctx, lib, "下拉刷新") }) {
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = homeListBottom() + 30.dp)) {
         item { TopSwitch(search = SearchScope.None) }   // 发现页有自己的搜索框，顶栏不再重复一个搜索图标
         item { BigTitle("发现", "") }
@@ -300,6 +325,7 @@ internal fun DavDiscoverTab() {
                 ToolRow(LI.trash(), "最近删除", if (recycleN > 0) "$recycleN 项" else null) { Nav.push(Route.DavRecycle(lib.accountId)) }
             }
         }
+    }
     }
     menuPerson?.let { p ->
         ActionListDialog(p.name.ifEmpty { "未命名人物" }, "${p.photos.size} 张照片", onDismiss = { menuPerson = null }, actions = listOf(
@@ -438,6 +464,7 @@ private fun ToolRow(icon: ImageVector, title: String, value: String? = null, onC
 
 @Composable
 fun FaceSettingsDialog(onDismiss: () -> Unit) {
+    val dctx = LocalContext.current
     var conf by remember { mutableFloatStateOf(FaceConfig.conf) }
     var minP by remember { mutableFloatStateOf(FaceConfig.minPhotos.toFloat()) }
     var diff by remember { mutableFloatStateOf(FaceConfig.diff) }
@@ -465,14 +492,15 @@ fun FaceSettingsDialog(onDismiss: () -> Unit) {
                     InfoDot("越小越严格：同一人容易被拆成几个；越大越宽松：不同人容易被并在一起。置信度越高越只认清晰的正脸，侧脸、模糊、太小的会被忽略。", "人脸参数")
                 }
                 Slider(diff, { diff = (it * 100).toInt() / 100f }, valueRange = 0.15f..0.6f)
-                Text("恢复默认（0.65 · 5 张 · 0.36）", color = C.Accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable { conf = FaceConfig.DEF_CONF; minP = FaceConfig.DEF_MIN.toFloat(); diff = FaceConfig.DEF_DIFF }.padding(vertical = 8.dp))
+                Text("恢复默认（%.2f · %d 张 · %.2f）".format(FaceConfig.DEF_CONF, FaceConfig.DEF_MIN, FaceConfig.DEF_DIFF), color = C.Accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable { conf = FaceConfig.DEF_CONF; minP = FaceConfig.DEF_MIN.toFloat(); diff = FaceConfig.DEF_DIFF }.padding(vertical = 8.dp))
             }
             Text("清除识别结果并重新识别", color = C.Danger, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable { confirmClear = true }.padding(vertical = 8.dp))
         }
     }, confirmButton = {
         TextButton(onClick = {
             FaceConfig.conf = conf; FaceConfig.minPhotos = minP.toInt(); FaceConfig.diff = diff; FaceConfig.save()
-            Dav.lib()?.let { Faces.lib(it.accountId).cluster(it) }
+            // 1.7.39：以前只在主线程重新归类；现在后台归类，并立即识别还没识别的照片（人物为空时点这里就能出结果）
+            Dav.lib()?.let { Faces.refresh(dctx, it, "识别设置") }
             onDismiss()
         }) { Text("保存并重新归类", color = C.Accent) }
     }, dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = C.Sub) } })
