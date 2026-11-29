@@ -29,6 +29,7 @@ import com.hark.shiguang.ScanPolicy
  *  - 进行中：「人脸识别 已处理 x/y 张」（等待条件时加「· 充电时自动继续」）；
  *  - 没在跑但还有没识别的：「已处理 x/y 张 · 等待充电」+「立即识别」；暂停时说已暂停；
  *  - 都识别完但没有人物：识别了几张、找到几张脸、为什么没成人物（最少照片数）。
+ *  - 1.7.39：有人脸记录、人物正在归类 / 照片索引还没读完时，说明「正在整理人物…」。
  * 已经有人物且一切正常时不显示。
  */
 @Composable
@@ -36,7 +37,7 @@ fun FaceStatusLine(lib: DavLib, fl: FaceLib, imgs: Int, pending: Int) {
     // 用户 2026-10-24 要求继续优化：照片数和待识别数由发现页在后台算好传进来，不再在主线程逐张数
     val ctx = LocalContext.current
     val handled = (imgs - pending).coerceIn(0, imgs)
-    val faceCount = remember(fl.done, fl.running, fl.persons) { fl.faces.values.sumOf { it.size } }
+    val faceCount = remember(fl.done, fl.running, fl.persons, fl.clustering) { fl.faces.values.sumOf { it.size } }
     val progress = "已处理 $handled/$imgs 张"
     var action: Pair<String, () -> Unit>? = null
     var danger = false
@@ -50,6 +51,9 @@ fun FaceStatusLine(lib: DavLib, fl: FaceLib, imgs: Int, pending: Int) {
         }
         pending > 0 -> { action = "立即识别" to { Faces.start(ctx, lib, true) }; "人脸识别 $progress" }
         fl.persons.isNotEmpty() -> return
+        // 1.7.39：有人脸记录但人物还没归类出来时说明在干什么，不再像「没有人物」一样空着
+        fl.clustering && faceCount > 0 -> "正在整理人物…"
+        faceCount > 0 && imgs == 0 -> "正在读取照片索引，读完后显示人物…"
         fl.scanned.isEmpty() -> "识别后按人归类，长按人物可以命名或建相册。"
         faceCount == 0 -> "已识别 ${fl.scanned.size} 张，没有找到清晰的人脸。"
         else -> "已识别 ${fl.scanned.size} 张，找到 $faceCount 张脸，但还没有人出现在 ${FaceConfig.minPhotos} 张以上照片里，可以在识别设置里调低。"

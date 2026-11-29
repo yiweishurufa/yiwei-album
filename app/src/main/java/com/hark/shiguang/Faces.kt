@@ -75,30 +75,60 @@ class FaceLib(val accountId: String) {
     private var lastClusterLog = ""
     /** 1.7.21：上次自动聚类时的输入签名（见 Faces.clusterInBackground）。 */
     @Volatile var lastClusterSig = ""
+    /** 1.7.39：后台正在重新归类人物（人物一栏显示「正在整理人物…」，而不是像没有人物一样空着）。 */
+    var clustering by mutableStateOf(false)
+    /** 1.7.39：faces.json 读不出来（坏了 / 太大读爆内存）。下次保存时把它改名为 faces.json.broken 留着，不直接覆盖。 */
+    @Volatile private var mainBroken = false
 
     fun cropFile(faceId: String) = File(dir, "$faceId.jpg")
+
+    private class FaceData(val v: Int, val names: Map<String, String>, val scanned: List<String>, val failed: Map<String, Long>, val faces: List<FaceRec>)
+
+    /** faces.json 的格式不变（v / names / scanned / failed / faces）；解析出错直接抛，由 [load] 换下一个文件。 */
+    private fun parse(text: String): FaceData {
+        val o = JSONObject(text)
+        val names = HashMap<String, String>()
+        o.optJSONObject("names")?.let { n -> n.keys().forEach { names[it] = n.getString(it) } }
+        val v = o.optInt("v", 1)
+        // embeddings from before 1.0.8 used a loose crop; they must be recomputed with the aligned crop
+        if (v < ALG) return FaceData(v, names, emptyList(), emptyMap(), emptyList())
+        val scanned = ArrayList<String>()
+        o.optJSONArray("scanned")?.let { a -> for (i in 0 until a.length()) scanned.add(a.getString(i)) }
+        val failed = HashMap<String, Long>()
+        o.optJSONObject("failed")?.let { f -> f.keys().forEach { failed[it] = f.optLong(it) } }
+        val list = ArrayList<FaceRec>()
+        val fa = o.optJSONArray("faces") ?: JSONArray()
+        for (i in 0 until fa.length()) {
+            val f = fa.getJSONObject(i)
+            val bytes = android.util.Base64.decode(f.getString("e"), android.util.Base64.NO_WRAP)
+            val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+            val emb = FloatArray(bb.remaining()).also { bb.get(it) }
+            list.add(FaceRec(f.getString("i"), f.getString("p"), f.getDouble("c").toFloat(), emb))
+        }
+        return FaceData(v, names, scanned, failed, list)
+    }
 
     fun load() {
         if (loaded) return
         loaded = true
-        runCatching {
-            val o = JSONObject(File(dir, "faces.json").readText())
-            o.optJSONObject("names")?.let { n -> n.keys().forEach { names[it] = n.getString(it) } }
-            // embeddings from before 1.0.8 used a loose crop; they must be recomputed with the aligned crop
-            if (o.optInt("v", 1) < ALG) return@runCatching
-            o.optJSONArray("scanned")?.let { a -> for (i in 0 until a.length()) scanned.add(a.getString(i)) }
-            o.optJSONObject("failed")?.let { f -> f.keys().forEach { failed[it] = f.optLong(it) } }
-            o.optJSONObject("names")?.let { n -> n.keys().forEach { names[it] = n.getString(it) } }
-            val fa = o.optJSONArray("faces") ?: JSONArray()
-            for (i in 0 until fa.length()) {
-                val f = fa.getJSONObject(i)
-                val bytes = android.util.Base64.decode(f.getString("e"), android.util.Base64.NO_WRAP)
-                val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-                val emb = FloatArray(bb.remaining()).also { bb.get(it) }
-                val r = FaceRec(f.getString("i"), f.getString("p"), f.getDouble("c").toFloat(), emb)
-                faces.getOrPut(r.path) { mutableListOf() }.add(r)
-            }
+        // 1.7.39：以前整段 runCatching，读不出来（文件坏了、人脸太多读爆内存）就静默当成「没有人脸」——人物一栏空着、
+        // 全部照片又排队重新识别，下次保存还会把原来的 faces.json 覆盖掉。现在依次试 faces.json、faces.json.bak（上一份），
+        // 失败原因进 [FACES] 诊断日志，都读不出来时界面显示原因，原文件保留不覆盖。
+        val t0 = System.currentTimeMillis()
+        val got = FaceFiles.readFirst(dir, ::parse) { name, e ->
+            if (name == FaceFiles.MAIN) mainBroken = true
+            Diag.log("FACES", "load $accountId: $name unreadable (${File(dir, name).length()} bytes): ${e.javaClass.simpleName}: ${e.message}")
         }
+        if (got == null) {
+            if (mainBroken) error = "读不出以前的人脸识别记录（原文件已保留），可以点重试重新识别"
+            Diag.log("FACES", "load $accountId: no face records" + if (mainBroken) " (faces.json unreadable, kept)" else "")
+            return
+        }
+        val (from, d) = got
+        names.putAll(d.names); scanned.addAll(d.scanned); failed.putAll(d.failed)
+        d.faces.forEach { r -> faces.getOrPut(r.path) { mutableListOf() }.add(r) }
+        Diag.log("FACES", "load $accountId from $from: v${d.v}, ${d.faces.size} faces in ${d.scanned.size} scanned photos, ${d.names.size} names, " +
+            "${d.failed.size} failed, ${System.currentTimeMillis() - t0}ms" + if (d.v < ALG) " (old version: faces dropped, will re-detect)" else "")
     }
 
     @Synchronized fun save() = runCatching {
@@ -111,11 +141,11 @@ class FaceLib(val accountId: String) {
         val fl = JSONObject(); failed.forEach { (k, v) -> fl.put(k, v) }
         // 用户 2026-10-24 要求排查：先写临时文件再改名。以前直接覆盖 faces.json，整理中途被系统杀掉会留下半个文件，
         // 下次读不出来就静默丢掉全部人脸结果（命名也没了），要从头识别。
+        // 1.7.39：改名前把上一份留成 faces.json.bak（读不出来的那份留成 faces.json.broken），见 [FaceFiles.commit]。
         val text = JSONObject().put("scanned", JSONArray(scanned.toList())).put("names", nm).put("faces", fa).put("failed", fl).put("v", ALG).toString()
-        val tmp = File(dir, "faces.json.tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(File(dir, "faces.json"))) { File(dir, "faces.json").writeText(text); tmp.delete() }
-    }
+        FaceFiles.commit(dir, text, mainBroken)
+        mainBroken = false
+    }.onFailure { Diag.log("FACES", "save $accountId failed: ${it.javaClass.simpleName}: ${it.message}") }
 
     @Synchronized fun rename(p: FacePerson, name: String) {
         p.faces.forEach { names.remove(it.id) }
@@ -243,12 +273,47 @@ object Faces {
     fun pending(lib: DavLib, fl: FaceLib): Int = DiscoverCalc.facePending(lib.photos, { lib.meta[it] }) { it in fl.scanned }
 
     /** start() 常在主线程（页面 LaunchedEffect）被调用：聚类挪到后台，不卡界面。用户 2026-10-24 要求排查。 */
-    private fun clusterInBackground(fl: FaceLib, lib: DavLib) {
+    private fun clusterInBackground(fl: FaceLib, lib: DavLib, reason: String) {
         // 1.7.21：start() 会被页面、网络回调、扫描接力频繁调用；以前每次都整套重新聚类（人脸多时要几秒 CPU）。
         // 现在只在人脸 / 照片数 / 三个参数变了时才重算（改名、合并、隐藏等编辑仍直接调 cluster）。
+        if (clusterSig(fl, lib) == fl.lastClusterSig) return
+        scope.launch { clusterNow(fl, lib, reason) }
+    }
+
+    /**
+     * 1.7.39：带日志的聚类（[FACES] 一行：触发原因、输入、结果人数、耗时）。签名没变就跳过，[force] 例外（下拉刷新、识别设置、
+     * 发现页打开时人物为空）。出错只记日志，不抛。
+     */
+    suspend fun clusterNow(fl: FaceLib, lib: DavLib, reason: String, force: Boolean = false) = withContext(Dispatchers.Default) {
         val sig = clusterSig(fl, lib)
-        if (sig == fl.lastClusterSig) return
-        scope.launch { runCatching { fl.cluster(lib); fl.lastClusterSig = sig }.onFailure { Diag.e("FACE", it) } }
+        if (!force && sig == fl.lastClusterSig) return@withContext
+        val t0 = System.currentTimeMillis()
+        fl.clustering = true
+        try {
+            fl.cluster(lib); fl.lastClusterSig = sig
+            Diag.log("FACES", clusterLine(reason, fl.faces.values.sumOf { it.size }, lib.photos.size, fl.persons.size, fl.hiddenPersons.size, System.currentTimeMillis() - t0))
+        } catch (e: CancellationException) { throw e }
+        catch (e: Throwable) { Diag.log("FACES", "cluster ($reason) failed: ${e.javaClass.simpleName}: ${e.message}") }
+        finally { fl.clustering = false }
+    }
+
+    /** [FACES] 聚类日志行（单测）。人脸有、人物为 0 时点明是哪种情况，方便看用户的诊断日志。 */
+    internal fun clusterLine(reason: String, faces: Int, photos: Int, persons: Int, hidden: Int, ms: Long): String =
+        "cluster ($reason): $faces faces, $photos items in index → $persons persons (+$hidden hidden) in ${ms}ms" + when {
+            persons > 0 -> ""
+            faces == 0 -> " — no faces recorded yet"
+            photos == 0 -> " — photo index not loaded yet"
+            else -> " — no one in ${FaceConfig.minPhotos}+ photos at conf ${FaceConfig.conf} / diff ${FaceConfig.diff}"
+        }
+
+    /**
+     * 1.7.39：下拉刷新 / 识别设置「保存并重新归类」：强制重新归类，并立即识别还没识别的照片（手动，不看 Wi-Fi / 充电、不看退避）。
+     */
+    fun refresh(c: Context, lib: DavLib, reason: String) {
+        val fl = lib(lib.accountId)
+        Diag.log("FACES", "refresh ($reason): ${fl.faces.values.sumOf { it.size }} faces, ${fl.scanned.size} scanned, ${lib.photos.size} items, running=${jobs[lib.accountId]?.isActive == true}")
+        fl.lastClusterSig = ""
+        scope.launch { runCatching { lib.ensure() }; clusterNow(fl, lib, reason, force = true); withContext(Dispatchers.Main) { start(c, lib, true) } }
     }
 
     private fun clusterSig(fl: FaceLib, lib: DavLib): String =
@@ -268,11 +333,11 @@ object Faces {
         if (!manual && !Analyzer.canScan(c)) {
             fl.status = if (left > 0) ScanPolicy.waitingText() else ""
             logOnce("skip start: wifi=${Net.isWifi(c)} charging=${Net.isCharging(c)} cell=${ScanPolicy.allowCellular} noCharge=${ScanPolicy.allowNoCharge}, $left photos left")
-            clusterInBackground(fl, lib); return
+            clusterInBackground(fl, lib, "自动·条件不满足"); return
         }
         // 1.7.21：只数现在能试的（读失败、还在退避中的不算），否则失败的照片会让每次 start 都起一个空任务
         val ready = if (left == 0) 0 else todoOf(lib, fl, book(lib), manual, System.currentTimeMillis()).size
-        if (ready == 0) { fl.status = ""; logOnce("nothing new (${fl.scanned.size} scanned, $left left: waiting for retry)"); clusterInBackground(fl, lib); return }
+        if (ready == 0) { fl.status = ""; logOnce("nothing new (${fl.scanned.size} scanned, $left left: waiting for retry)"); clusterInBackground(fl, lib, if (manual) "手动·没有新照片" else "自动·没有新照片"); return }
         if (manual) fl.error = ""
         ScanService.ensure(c)
         jobs[lib.accountId] = scope.launch {
@@ -344,7 +409,7 @@ object Faces {
         Diag.log("FACE", "done ${fl.done}/${fl.total}: $facesTotal faces, $noFaceTotal photos without face, $failedTotal failed")
         fl.save(); book.save()
         ScanLog.log("人脸识别", if (manual) "手动" else "自动", "dav ${todo.size} 张待识别", System.currentTimeMillis() - t0, fl.done - failedTotal, failedTotal, book.waiting(), "faces=$facesTotal")
-        withContext(Dispatchers.Default) { fl.cluster(lib) }
+        clusterNow(fl, lib, "识别完成", force = true)
     }
 
     private fun decode(bytes: ByteArray, max: Int): Bitmap? {
