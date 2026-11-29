@@ -174,7 +174,7 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
     if (!startReady) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(32.dp))
+                AppSpinner(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(32.dp))
                 Text("正在准备播放…", color = Color(0xB3FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
             }
         }
@@ -944,10 +944,16 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
                             modifier = Modifier.weight(1f).padding(horizontal = Space.m))
                         Text(PlayerHints.longClock(dur), color = Color.White, style = Type.badge.copy(fontSize = 13.sp, lineHeight = 18.sp))
                     }
+                    // 1.7.46（审计 P1-7）：竖屏（宽 < 520dp）时一行放不下倍速 / 清晰度 / 音轨 / 字幕 / 选集——以前被挤成 0 宽点不到，
+                    // 现在两侧收进右边一个「更多」，点开是同一套侧边面板；播放键、快进快退、上下集不变。
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val narrow = maxWidth < PlayerHints.NARROW_BAR_DP.dp
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            SpeedButton(player, showId) { poke++ }
-                            TopTextButton(qualityLabel, "清晰度 $qualityLabel") { tap { panel = PlayerPanel.QUALITY } }
+                            if (!narrow) {
+                                SpeedButton(player, showId) { poke++ }
+                                TopTextButton(qualityLabel, "清晰度 $qualityLabel") { tap { panel = PlayerPanel.QUALITY } }
+                            }
                         }
                         val hasPrev = player.currentMediaItemIndex > 0
                         val hasNext = player.currentMediaItemIndex < queue.size - 1
@@ -968,10 +974,14 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
                         OverlayIcon(KI.fastFwd(), "前进 10 秒") { tap { seekGate.step(10_000, "button+") } }
                         if (queue.size > 1) OverlayIcon(KI.skipFwdSolid(), "下一集", enabled = hasNext) { tap { save(); player.seekToNextMediaItem(); player.play() } }
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                            OverlayIcon(KI.audio(), "音轨") { tap { panel = PlayerPanel.AUDIO } }
-                            OverlayIcon(KI.subtitles(), "字幕") { tap { panel = PlayerPanel.TEXT } }
-                            if (queue.size > 1) OverlayIcon(KI.playlist(), "选集") { tap { panel = PlayerPanel.EPISODES } }
+                            if (narrow) OverlayIcon(KI.more(), "更多：倍速、清晰度、音轨、字幕" + if (queue.size > 1) "、选集" else "") { tap { panel = PlayerPanel.MORE } }
+                            else {
+                                OverlayIcon(KI.audio(), "音轨") { tap { panel = PlayerPanel.AUDIO } }
+                                OverlayIcon(KI.subtitles(), "字幕") { tap { panel = PlayerPanel.TEXT } }
+                                if (queue.size > 1) OverlayIcon(KI.playlist(), "选集") { tap { panel = PlayerPanel.EPISODES } }
+                            }
                         }
+                    }
                     }
                 }
             }
@@ -1049,6 +1059,20 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
             }
         }
         if (!inPip) when (panel) {
+            PlayerPanel.MORE -> SidePanel("更多", { panel = null }) {
+                val sp = player.playbackParameters.speed
+                PanelRow("倍速", PlayerHints.speedLabel(sp), false) { panel = PlayerPanel.SPEED }
+                PanelRow("清晰度", qualityLabel, false) { panel = PlayerPanel.QUALITY }
+                PanelRow("音轨", audioRows.firstOrNull { it.selected }?.option?.title, false) { panel = PlayerPanel.AUDIO }
+                PanelRow("字幕", textRows.firstOrNull { it.selected }?.option?.title ?: "关闭", false) { panel = PlayerPanel.TEXT }
+                if (queue.size > 1) PanelRow("选集", "共 ${queue.size} 集", false) { panel = PlayerPanel.EPISODES }
+            }
+            PlayerPanel.SPEED -> SidePanel("倍速", { panel = null }) {
+                val sp = player.playbackParameters.speed
+                PlayerHints.speeds.forEach { s ->
+                    PanelRow(PlayerHints.speedLabel(s), null, s == sp) { player.setPlaybackSpeed(s); PlayPrefs.setSpeed(showId, s); panel = null }
+                }
+            }
             PlayerPanel.AUDIO -> SidePanel("音轨", { panel = null }) {
                 audioRows.forEach { r -> PanelRow(r.option.title, r.option.detail, r.selected) { selectTrack(player, MC.TRACK_TYPE_AUDIO, r.refs.first()); panel = null } }
                 if (audioRows.size <= 1) PanelNote("这个视频只有一条音轨。")
@@ -1161,14 +1185,14 @@ private fun PlayerMenu(player: ExoPlayer, showId: String, offset: Long, offsetEn
                 val d = player.duration; if (d > 0 && d != MC.TIME_UNSET) { outro = ((d - player.currentPosition) / 1000).toInt().coerceAtLeast(1); PlayPrefs.setOutro(showId, outro) }
             }, { outro = 0; PlayPrefs.setOutro(showId, 0) })
             Stepper("字幕延迟（仅外挂字幕）", "%+.1f 秒".format(offset / 1000f), { onOffset(offset - 500) }, { onOffset(offset + 500) }, enabled = offsetEnabled)
-            if (!offsetEnabled) Text("当前是内嵌字幕或没有外挂字幕，无法调整延迟。", color = C.Faint, fontSize = 11.sp)
+            if (!offsetEnabled) Text("当前是内嵌字幕或没有外挂字幕，无法调整延迟。", color = C.Sub, style = MaterialTheme.typography.bodySmall)
             Text("字幕外观", color = C.Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
             Stepper("字幕大小", "${(size / 0.0533f * 100).toInt()}%", { size = (size - 0.005f).coerceAtLeast(0.03f); PlayPrefs.subSize = size; onStyle() },
                 { size = (size + 0.005f).coerceAtMost(0.1f); PlayPrefs.subSize = size; onStyle() })
             Stepper("字幕位置", if (bottom <= 0.03f) "最低" else "抬高 ${(bottom * 100).toInt()}%", { bottom = (bottom - 0.02f).coerceAtLeast(0f); PlayPrefs.subBottom = bottom; onStyle() },
                 { bottom = (bottom + 0.02f).coerceAtMost(0.4f); PlayPrefs.subBottom = bottom; onStyle() })
             Stepper("字幕样式", looks[look], { look = (look + 3) % 4; PlayPrefs.subStyle = look; onStyle() }, { look = (look + 1) % 4; PlayPrefs.subStyle = look; onStyle() })
-            Text("音轨和字幕在顶栏「音轨」「字幕」里选，选过的语言本剧会记住。", color = C.Faint, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+            Text("音轨和字幕在顶栏「音轨」「字幕」里选，选过的语言本剧会记住。", color = C.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
         }
     }, confirmButton = { TextButton(onDismiss) { Text("完成", color = C.Accent) } })
 }
@@ -1205,11 +1229,16 @@ private fun SpeedButton(player: ExoPlayer, showId: String, onOpen: () -> Unit = 
         val saved = PlayPrefs.speed(showId)
         if (saved > 0f && saved != speed) { speed = saved; player.setPlaybackSpeed(saved) }
     }
+    // 1.7.46：竖屏「更多 → 倍速」也会改倍速，跟着播放器的实际值更新标签
+    DisposableEffect(player) {
+        val l = object : Player.Listener { override fun onPlaybackParametersChanged(p: androidx.media3.common.PlaybackParameters) { speed = p.speed } }
+        player.addListener(l); onDispose { player.removeListener(l) }
+    }
     Box {
         // 用户口述 2：底栏左边直接显示当前倍速「1.0x」
         TopTextButton(PlayerHints.speedLabel(speed), "倍速 ${PlayerHints.speedLabel(speed)}") { open = true; onOpen() }
         AppDropdownMenu(open, onDismissRequest = { open = false }) {
-            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f).forEach { s ->
+            PlayerHints.speeds.forEach { s ->
                 DropdownMenuItem(text = { Text("${fmtSpeed(s)}×", color = if (s == speed) C.Accent else C.Text, fontWeight = if (s == speed) FontWeight.Medium else FontWeight.Normal) },
                     trailingIcon = if (s == speed) { { Icon(KI.check(), "当前", tint = C.Accent, modifier = Modifier.size(18.dp)) } } else null,
                     onClick = playerSafe("倍速 $s") { open = false; speed = s; player.setPlaybackSpeed(s); PlayPrefs.setSpeed(showId, s) })

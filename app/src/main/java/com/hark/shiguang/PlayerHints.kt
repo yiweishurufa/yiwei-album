@@ -37,6 +37,12 @@ object PlayerHints {
     }
 
     /** 用户口述 2：底栏左边的倍速文字「1.0x」「1.25x」。 */
+    /** 倍速档位（底栏倍速菜单、竖屏「更多 → 倍速」共用）。 */
+    val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
+
+    /** 1.7.46：底栏宽度小于这个值（dp，竖屏手机）时，倍速 / 清晰度 / 音轨 / 字幕 / 选集收进「更多」。 */
+    const val NARROW_BAR_DP = 520
+
     fun speedLabel(s: Float): String = if (s * 10 == Math.round(s * 10).toFloat()) String.format(java.util.Locale.US, "%.1fx", s) else "${s}x"
 
     /** [posMs] 是起播位置；不是续播返回 null。 */
