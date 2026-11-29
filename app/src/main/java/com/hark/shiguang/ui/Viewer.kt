@@ -431,6 +431,12 @@ private fun BarAction(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 
 @Composable
 private fun ZoomImage(p: Photo, onTap: () -> Unit, onZoom: (Boolean) -> Unit, onDismissDrag: (delta: Offset, end: Boolean, velocityY: Float) -> Unit) {
+    // 1.7.49（审计 P1-6）：pointerInput(p.id) 只按照片重启，手势协程一直拿着第一次组合时的回调。翻页组件预先组合的
+    // 相邻页那时 current == false，onZoom 里的 if (current) 永远不成立 → 除第一张外放大时控件不收起、zoomed 不同步
+    // （放大后横拖会直接翻页、返回时从放大状态缩回落点错位）。手势里改用最新的回调。
+    val onTapNow by rememberUpdatedState(onTap)
+    val onZoomNow by rememberUpdatedState(onZoom)
+    val onDismissDragNow by rememberUpdatedState(onDismissDrag)
     val ctx = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -457,7 +463,7 @@ private fun ZoomImage(p: Photo, onTap: () -> Unit, onZoom: (Boolean) -> Unit, on
         Modifier.fillMaxSize().onSizeChanged { size = it }
             .pointerInput(p.id) {
                 detectTapGestures(
-                    onTap = { onTap() },
+                    onTap = { onTapNow() },
                     onDoubleTap = { pt ->
                         scope.launch {
                             val from = scale; val to = if (scale > 1.05f) 1f else ViewerZoom.doubleTap(maxScale())
@@ -467,7 +473,7 @@ private fun ZoomImage(p: Photo, onTap: () -> Unit, onZoom: (Boolean) -> Unit, on
                                 scale = from + (to - from) * value
                                 offset = if (to == 1f) offset * (1 - value) else clamp(-focus * (scale - 1), scale)
                             }
-                            onZoom(scale > 1.05f)
+                            onZoomNow(scale > 1.05f)
                         }
                     },
                     onLongPress = { if (p.isLive) showLive = true },
@@ -487,19 +493,19 @@ private fun ZoomImage(p: Photo, onTap: () -> Unit, onZoom: (Boolean) -> Unit, on
                         val multi = ev.changes.size > 1
                         ev.changes.firstOrNull()?.let { vt.addPosition(it.uptimeMillis, it.position) }
                         if (multi || scale > 1.01f) {
-                            if (dismissing) { dismissing = false; onDismissDrag(Offset.Zero, true, 0f) }
+                            if (dismissing) { dismissing = false; onDismissDragNow(Offset.Zero, true, 0f) }
                             scale = (scale * zoom).coerceIn(1f, maxScale())
                             offset = clamp(offset + pan, scale)
-                            onZoom(scale > 1.01f)
+                            onZoomNow(scale > 1.01f)
                             ev.changes.forEach { if (it.positionChanged()) it.consume() }
                         } else if (dismissing || (pan.y > 0f && abs(pan.y) > abs(pan.x) * 1.6f && abs(pan.y) > 2f)) {
                             dismissing = true
-                            onDismissDrag(pan, false, 0f)
+                            onDismissDragNow(pan, false, 0f)
                             ev.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
                     } while (ev.changes.any { it.pressed })
-                    if (dismissing) onDismissDrag(Offset.Zero, true, vt.calculateVelocity().y)
-                    if (scale < 1.02f) { scale = 1f; offset = Offset.Zero; onZoom(false) }
+                    if (dismissing) onDismissDragNow(Offset.Zero, true, vt.calculateVelocity().y)
+                    if (scale < 1.02f) { scale = 1f; offset = Offset.Zero; onZoomNow(false) }
                 }
             },
         contentAlignment = Alignment.Center
