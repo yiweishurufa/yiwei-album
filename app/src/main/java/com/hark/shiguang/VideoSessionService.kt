@@ -20,12 +20,19 @@ import androidx.media3.session.MediaSessionService
 class VideoSessionService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
-        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).setChannelName(R.string.music_channel).build().apply { setSmallIcon(R.drawable.ic_notify) })
+        // 1.7.49（审计 P2-1）：两个媒体服务以前都用默认通知 ID 1001：音乐暂停时看一集视频再退出，视频服务撤通知时把音乐的
+        // 通知一起撤掉（通知栏 / 锁屏没有音乐控制，直到再次播放）。视频改用自己的 ID。
+        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).setNotificationId(NOTIFICATION_ID).setChannelName(R.string.music_channel).build().apply { setSmallIcon(R.drawable.ic_notify) })
         VideoSession.session?.let { addSession(it) }
         VideoSession.service = this
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = VideoSession.session
+
+    companion object {
+        /** 音乐服务用 media3 默认的 1001（DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID）。 */
+        const val NOTIFICATION_ID = 1002
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // the app was swiped away: a video has nothing to come back to
