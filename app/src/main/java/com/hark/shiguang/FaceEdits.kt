@@ -159,11 +159,16 @@ class FaceEdits(private val dir: File) {
             val major = gs.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: gs.first()
             c.forEach { f -> groups.getOrPut(group[f.id] ?: major) { mutableListOf() }.add(f) }
         }
+        // 1.7.48：人物的 key（= 锚点脸的 id）在列表里必须唯一，人物栏 / 全部人物页拿它当列表 key，重复就闪退
+        // （IllegalArgumentException: Key … was already used）。脸 id = 照片路径的 32 位哈希 + 序号，照片多了会撞（两万张约 5%）；
+        // 改名后锚点优先选「有名字的脸」，撞号的另一位人物也会选中同一个 id。这里跳过已被前面人物用掉的 id。
+        val used = HashSet<String>()
         fun person(m: List<FaceRec>, g: String): FacePerson? {
             val sorted = m.sortedByDescending { it.conf }
             val ps = sorted.map { it.path }.distinct().filter { !isHiddenPhoto(it) }
             if (ps.isEmpty()) return null
-            val anchor = sorted.firstOrNull { names.containsKey(it.id) } ?: sorted.first()
+            val anchor = sorted.firstOrNull { names.containsKey(it.id) && it.id !in used } ?: sorted.firstOrNull { it.id !in used } ?: return null
+            used.add(anchor.id)
             // 1.7.41：手动封面那张脸还在这个人物里就用它，否则照旧用置信度最高的
             val face = cover[g]?.takeIf { g.isNotEmpty() && sorted.any { f -> f.id == it } } ?: sorted.first().id
             return FacePerson(anchor.id, names[anchor.id] ?: "", face, sorted, ps.mapNotNull { byPath[it] }.sortedByDescending { it.time }, g)
