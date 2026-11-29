@@ -191,7 +191,28 @@ object Ops {
     private fun nas(photos: List<Photo>) = photos.filter { !it.isCloud }
     private fun cloud(photos: List<Photo>) = photos.filter { it.isCloud }
 
+    /**
+     * 1.7.49（审计 P1-8）：Android 8 / 9 保存到 Pictures|Movies/一维相册 要 WRITE_EXTERNAL_STORAGE。清单里声明了、但以前
+     * 从没在运行时申请过，所以 8 / 9 上下载和「存实况视频」每一项都 EACCES 失败。没有权限时弹系统申请，返回 false。
+     */
+    fun ensureGalleryWrite(ctx: Context): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= 29) return true
+        val perm = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return true
+        val act = ctx.findActivity()
+        if (act != null) androidx.core.app.ActivityCompat.requestPermissions(act, arrayOf(perm), REQ_WRITE)
+        toast(ctx, "保存到手机相册需要存储权限，允许后请再点一次")
+        return false
+    }
+    private const val REQ_WRITE = 4301
+    private tailrec fun Context.findActivity(): android.app.Activity? = when (this) {
+        is android.app.Activity -> this
+        is android.content.ContextWrapper -> baseContext.findActivity()
+        else -> null
+    }
+
     fun download(ctx: Context, photos: List<Photo>) {
+        if (photos.isNotEmpty() && !ensureGalleryWrite(ctx)) return
         val c = ctx.applicationContext
         nas(photos).forEach { p ->
             val url = if (p.isVideo) p.video ?: p.original else p.original
@@ -215,6 +236,7 @@ object Ops {
     }
 
     fun downloadLiveVideo(ctx: Context, p: Photo) {
+        if (!ensureGalleryWrite(ctx)) return
         val c = ctx.applicationContext
         // 1.0.1: every live kind (飞牛 1/2/3, WebDAV MOV pair / Motion Photo) through LiveMotion
         launch { com.hark.shiguang.LiveMotion.save(c, p) }

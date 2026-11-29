@@ -94,6 +94,16 @@ object Transfers {
             progress(1f); finish()
         }
 
+    /** 「a.jpg」已存在时依次试「a (1).jpg」「a (2).jpg」…（单测）。 */
+    internal fun uniqueName(name: String, exists: (String) -> Boolean): String {
+        if (!exists(name)) return name
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        for (i in 1..9999) { val n = "$base ($i)$ext"; if (!exists(n)) return n }
+        return "$base (${System.currentTimeMillis()})$ext"
+    }
+
     private fun mimeOf(name: String, video: Boolean, header: String?): String {
         if (!header.isNullOrBlank() && !header.startsWith("application/octet")) return header.substringBefore(";")
         val ext = name.substringAfterLast('.', "").lowercase()
@@ -120,7 +130,8 @@ object Transfers {
         } else {
             @Suppress("DEPRECATION")
             val dir = File(Environment.getExternalStoragePublicDirectory(if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES), "一维相册").apply { mkdirs() }
-            val f = File(dir, name)
+            // 1.7.49（审计 P1-8）：两张都叫 IMG_0001.JPG（不同文件夹 / 不同相机）时，以前后下的覆盖先下的。同名时加 (1)、(2)…
+            val f = File(dir, uniqueName(name) { File(dir, it).exists() })
             return FileOutputStream(f) to { android.media.MediaScannerConnection.scanFile(c, arrayOf(f.absolutePath), arrayOf(mime), null) }
         }
     }
