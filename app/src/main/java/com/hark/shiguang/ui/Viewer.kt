@@ -82,6 +82,8 @@ fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = 
     val pager = rememberPagerState(initialPage = start.coerceIn(0, (photos.size - 1).coerceAtLeast(0))) { photos.size }
     var more by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    /** 1.7.49（审计 P1-5）：正在删除的照片（删除请求还没回来时不能再点删除）。 */
+    var deleting by remember { mutableStateOf(emptySet<String>()) }
     // 1.6.2 共享元素式转场（DESIGN §7「大图 / 播放器打开」）：从点到的缩略图位置长出来，下拉 / 返回时缩回它在网格里的位置
     val heroFrom = remember { Hero.from }
     val heroThumb = remember { Hero.fromThumb }
@@ -262,7 +264,7 @@ fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = 
                             BarAction(KI.share(), "分享", Color.White) { Ops.share(ctx, listOf(p)) }
                             BarAction(KI.download(), "下载", Color.White) { Ops.download(ctx, listOf(p)) }
                             BarAction(KI.album(), "加入相册", Color.White) { albumFor = p }
-                            BarAction(KI.trash(), "删除", Color.White) { confirmDelete = true }
+                            BarAction(KI.trash(), "删除", Color.White) { if (p.key !in deleting) confirmDelete = true }
                         }
                     }
                 }
@@ -272,19 +274,25 @@ fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = 
         albumFor?.let { ap -> AddToAlbumFlow(ap) { albumFor = null } }
         if (more && p != null) MoreSheet(p, onInfo = { more = false; info = true }, onDismiss = { more = false }, onHidden = {
             more = false
-            val i = pager.currentPage; if (i in photos.indices) photos.removeAt(i)
+            val i = photos.indexOfFirst { it.key == p.key }; if (i >= 0) photos.removeAt(i)
             if (photos.isEmpty()) Nav.pop()
         })
         if (confirmDelete && p != null) ConfirmDialog(
             if (p.isCloud && !com.hark.shiguang.DavRecycle.enabled) "从网盘删除这张照片？" else "移到回收站？", if (p.isCloud && !com.hark.shiguang.DavRecycle.enabled) "网盘里的文件会被删除。" else "30 天内可以在「最近删除」里恢复。", "删除",
             onDismiss = { confirmDelete = false }) {
             confirmDelete = false
+            // 1.7.49（审计 P1-5）：删除是网络请求，期间可以继续翻页；以前完成时移除「当前页」，删错了列表里的那一张。
+            // 现在按 key 移除被删的那张。
+            val key = p.key
+            deleting = deleting + key
             scope.launch {
-                suspendRunCatching { Ops.delete(listOf(p)) }.onSuccess {
-                    val i = pager.currentPage; photos.removeAt(i)
-                    if (photos.isEmpty()) Nav.pop()
-                    HomeState.dirty = true
-                }.onFailure { failToast(ctx, it, "删除失败") }
+                try {
+                    suspendRunCatching { Ops.delete(listOf(p)) }.onSuccess {
+                        val i = photos.indexOfFirst { it.key == key }; if (i >= 0) photos.removeAt(i)
+                        if (photos.isEmpty()) Nav.pop()
+                        HomeState.dirty = true
+                    }.onFailure { failToast(ctx, it, "删除失败") }
+                } finally { deleting = deleting - key }
             }
         }
     }
