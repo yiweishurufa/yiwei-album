@@ -48,8 +48,8 @@ android {
     androidResources { noCompress += "tflite" }
     // 纯逻辑单元测试（app/src/test）：android.jar 里的桩方法返回默认值，不抛 "Stub!"
     testOptions { unitTests.isReturnDefaultValues = true }
-    // lint 先只出报告不阻断（CI 里上传 lint 报告），等存量问题清完再改成阻断
-    lint { abortOnError = false; checkReleaseBuilds = false }
+    // 1.7.47：存量 Error 已清零（1.7.46 本机 lintDebug：0 error / 64 warning），新增 Error 阻断 CI；Warning 仍只出报告
+    lint { abortOnError = true; warningsAsErrors = false; checkReleaseBuilds = false }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }

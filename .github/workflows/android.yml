@@ -61,8 +61,7 @@ jobs:
       - name: 单元测试（失败则不出包）
         run: gradle --no-daemon --console=plain :app:testDebugUnitTest
 
-      - name: Lint（只出报告，不阻断）
-        continue-on-error: true
+      - name: Lint（出现 Error 则不出包；Warning 只出报告）
         run: gradle --no-daemon --console=plain :app:lintDebug
 
       - name: 上传测试和 lint 报告
