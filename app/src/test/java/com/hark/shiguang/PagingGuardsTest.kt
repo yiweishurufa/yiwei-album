@@ -42,4 +42,11 @@ class PagingGuardsTest {
         assertTrue(recycle.contains("gate.begin(reset)")); assertTrue(recycle.contains("appendDistinct(photos"))
         assertFalse("不再直接 addAll 整页", recycle.contains("photos.addAll(it)"))
     }
+
+    @Test fun duplicatesPageUsesGate() {
+        val s = File(root, "ui/Pages.kt").readText()
+        val dup = s.substring(s.indexOf("fun DuplicatesScreen"), s.indexOf("fun DuplicatesScreen") + 2500)
+        assertTrue(dup.contains("gate.begin(reset)")); assertTrue(dup.contains("appendDistinct(groups"))
+        assertFalse("不再直接 addAll 整页", dup.contains("groups.addAll(it.groups)"))
+    }
 }

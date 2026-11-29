@@ -297,11 +297,17 @@ fun DuplicatesScreen() {
     var loading by remember { mutableStateOf(cached == null) }
     var err by remember { mutableStateOf<String?>(null) }
     var confirmAll by remember { mutableStateOf(false) }
+    // 1.7.49（审计 P0-4）：快速甩到底时最后 3 张卡同一帧各发一次翻页、或翻页中点刷新，以前同一页会被追加多次 → key 重复闪退。
+    val gate = remember { com.hark.shiguang.PageGate() }
     suspend fun load(reset: Boolean) {
+        val t = gate.begin(reset) ?: return
         if (reset) groups.clear()
         loading = true; err = null
-        suspendRunCatching { NasX.repeatGroups(groups.size, 30) }.onSuccess { groups.addAll(it.groups); total = it.count }.onFailure { err = it.message }
-        loading = false
+        try {
+            suspendRunCatching { NasX.repeatGroups(groups.size, 30) }.onSuccess {
+                if (gate.isCurrent(t)) { com.hark.shiguang.PageGate.appendDistinct(groups, it.groups) { g -> g.id }; total = it.count }
+            }.onFailure { if (gate.isCurrent(t)) err = it.message }
+        } finally { gate.end(t); if (gate.isCurrent(t)) loading = false }
     }
     LaunchedEffect(Unit) { if (cached == null) load(true) }
     DisposableEffect(acct) { onDispose { FnRepeatCache.put(acct, groups.toList(), total) } }
