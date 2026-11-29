@@ -156,4 +156,19 @@ object LocalMediaReader {
         }
         return out.sortedBy { it.taken }
     }
+
+    /**
+     * 1.7.44：重新读出备份待传清单里的照片（[BackupLedger]）。手机里已经删掉 / 读不到的不返回，调用方据此把它们移出清单。
+     */
+    fun byLedger(c: Context, entries: List<BackupLedger.Entry>): List<LocalMedia> {
+        val proj = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.MIME_TYPE)
+        return entries.mapNotNull { e ->
+            runCatching {
+                val uri = Uri.parse(e.uri)
+                c.contentResolver.query(uri, proj, null, null, null)?.use { cur ->
+                    if (cur.moveToFirst()) LocalMedia(uri, cur.getString(0) ?: (uri.lastPathSegment ?: "file"), cur.getLong(1), cur.getString(2) ?: "", e.taken) else null
+                }
+            }.getOrNull()
+        }
+    }
 }

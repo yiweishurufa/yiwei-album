@@ -486,7 +486,7 @@ fun BackupScreen() {
     var on by remember { mutableStateOf(Store.backupOn) }
     var running by remember { mutableStateOf(false) }
     var pending by remember { mutableIntStateOf(-1) }
-    fun refreshPending() { scope.launch { pending = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LocalMediaReader.newSince(ctx, Store.backupSince).size } } }
+    fun refreshPending() { scope.launch { pending = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LocalMediaReader.newSince(ctx, Store.backupSince).size + BackupLedger.count(ctx.filesDir) } } }
     val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (res.values.any { it }) {
@@ -547,7 +547,7 @@ fun BackupScreen() {
     if (confirmAll) AppAlertDialog(onDismissRequest = { confirmAll = false }, containerColor = C.Surface,
         title = { Text("把已有照片也备份？", color = C.Text) },
         text = { Text("下次备份会从手机里最早的照片开始补传，照片多时要传很久。", color = C.Sub) },
-        confirmButton = { TextButton(onClick = { confirmAll = false; Store.backupSince = 0L; refreshPending(); toast(ctx, "下次备份会从最早的照片开始") }) { Text("开始补传", color = C.Accent) } },
+        confirmButton = { TextButton(onClick = { confirmAll = false; Store.backupSince = 0L; BackupLedger.clear(ctx.filesDir); refreshPending(); toast(ctx, "下次备份会从最早的照片开始") }) { Text("开始补传", color = C.Accent) } },
         dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("取消", color = C.Sub) } })
 }
 

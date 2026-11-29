@@ -55,30 +55,44 @@ object BackupRunner {
     suspend fun run(c: Context, viaQueue: Boolean): Result = lock.withLock {
         ensureClient()
         if (FnClient.baseUrl.isEmpty()) { lastResult = "未连接飞牛"; return Result(0, 0, listOf("未连接飞牛")) }
+        // 1.7.44（审计 P0-3）：失败的照片留在待传清单里下次补传，游标只越过已经记进清单的照片（见 BackupLedger）
+        val dir = c.filesDir
         val since = Store.backupSince
-        val items = LocalMediaReader.newSince(c, since)
-        Diag.log("BACKUP", "found ${items.size} new since $since")
+        val pendingEntries = BackupLedger.pending(dir)
+        val retry = LocalMediaReader.byLedger(c, pendingEntries)
+        val gone = pendingEntries.map { it.uri }.toSet() - retry.map { it.uri.toString() }.toSet()
+        if (gone.isNotEmpty()) { BackupLedger.remove(dir, gone); Diag.log("BACKUP", "pending gone from phone: ${gone.size}") }
+        val fresh = LocalMediaReader.newSince(c, since)
+        val (order, cursor) = BackupLedger.plan(since,
+            retry.map { BackupLedger.Entry(it.uri.toString(), it.taken) }, fresh.map { BackupLedger.Entry(it.uri.toString(), it.taken) })
+        val byUri = (retry + fresh).associateBy { it.uri.toString() }
+        val items = order.mapNotNull { byUri[it.uri] }
+        BackupLedger.addAll(dir, fresh.map { BackupLedger.Entry(it.uri.toString(), it.taken) })
+        Store.backupSince = cursor
+        Diag.log("BACKUP", "found ${fresh.size} new since $since, retry ${retry.size}, cursor -> $cursor")
         var enqueued = 0; var completed = 0; val failures = ArrayList<String>()
         for (m in items) {
+            val key = m.uri.toString()
             val work: suspend ((Float) -> Unit) -> Unit = { progress ->
                 NasX.upload(m.name, m.size, m.mime.ifEmpty { "application/octet-stream" },
                     { c.contentResolver.openInputStream(m.uri) ?: throw Exception("无法读取 ${m.name}") },
                     lastModifiedMs = m.taken * 1000,
                     onProgress = { s, t -> if (t > 0) progress(s.toFloat() / t) })
-                Store.backupSince = maxOf(Store.backupSince, m.taken)
+                BackupLedger.remove(dir, listOf(key))
             }
             if (viaQueue) {
-                runCatching { Transfers.enqueue(m.name, true, "NAS 备份", work) }
+                suspendRunCatching { Transfers.enqueue(m.name, true, "NAS 备份", work) }
                     .onSuccess { enqueued++ }
                     .onFailure { e -> Diag.e("BACKUP", e); failures += "${m.name}：${e.message}" }
             } else {
-                runCatching { work {} }
+                suspendRunCatching { work {} }
                     .onSuccess { completed++ }
                     .onFailure { e -> Diag.e("BACKUP", e); failures += "${m.name}：${e.message}" }
             }
         }
+        BackupLedger.flush()
         lastResult = when {
-            failures.isNotEmpty() -> "备份失败 ${failures.size} 项：${failures.take(3).joinToString("；")}"
+            failures.isNotEmpty() -> "备份失败 ${failures.size} 项（下次自动补传）：${failures.take(3).joinToString("；")}"
             viaQueue -> "已加入传输队列 $enqueued 项"
             else -> "备份了 $completed 项"
         }
