@@ -33,4 +33,10 @@ object CollectionLayout {
     fun saveOrder(l: List<String>) = Store.putStr(ORDER_KEY, l.joinToString(","))
     fun loadFolded(): Set<String> = parseSet(Store.getStr(FOLD_KEY))
     fun saveFolded(s: Set<String>) = Store.putStr(FOLD_KEY, s.joinToString(","))
+
+    /** 1.7.41：发现页可折叠的分区（目前是「人物」），与合集页分开记。 */
+    private const val DISCOVER_FOLD_KEY = "discover.folded"
+    fun loadDiscoverFolded(): Set<String> = parseSet(Store.getStr(DISCOVER_FOLD_KEY))
+    fun saveDiscoverFolded(s: Set<String>) = Store.putStr(DISCOVER_FOLD_KEY, s.joinToString(","))
+    fun toggled(s: Set<String>, id: String): Set<String> = if (id in s) s - id else s + id
 }

@@ -18,12 +18,14 @@ import java.io.File
  *  - [excludedFrom]: 第 4 批：被移出的脸属于哪个手动分组（移出时记下），「撤销移出」时按它恢复。
  *    没有它，移出就是永久的（旧行为）。组 id 被合并改写后，恢复仍回到移出那一刻的组 id。
  *  - [hidden]: hidden groups (路人).
+ *  - [cover]: 1.7.41 手动封面：分组 id -> 脸 id（「设为封面」；那张脸不在这个人物里了就回到自动封面）。可选键 "c"，旧文件没有也照常读。
  */
 class FaceEdits(private val dir: File) {
     val group = HashMap<String, String>()
     val excluded = HashSet<String>()
     val excludedFrom = HashMap<String, String>()
     val hidden = HashSet<String>()
+    val cover = HashMap<String, String>()
     private var loaded = false
 
     @Synchronized private fun load() {
@@ -35,6 +37,7 @@ class FaceEdits(private val dir: File) {
             o.optJSONArray("x")?.let { a -> for (i in 0 until a.length()) excluded.add(a.getString(i)) }
             o.optJSONObject("xf")?.let { x -> x.keys().forEach { excludedFrom[it] = x.getString(it) } }
             o.optJSONArray("h")?.let { a -> for (i in 0 until a.length()) hidden.add(a.getString(i)) }
+            o.optJSONObject("c")?.let { c -> c.keys().forEach { cover[it] = c.getString(it) } }
         }
     }
 
@@ -42,10 +45,12 @@ class FaceEdits(private val dir: File) {
         dir.mkdirs()
         val g = JSONObject(); group.forEach { (k, v) -> g.put(k, v) }
         val xf = JSONObject(); excludedFrom.forEach { (k, v) -> xf.put(k, v) }
-        File(dir, "edits.json").writeText(JSONObject().put("g", g).put("x", JSONArray(excluded.toList())).put("xf", xf).put("h", JSONArray(hidden.toList())).toString())
+        val o = JSONObject().put("g", g).put("x", JSONArray(excluded.toList())).put("xf", xf).put("h", JSONArray(hidden.toList()))
+        if (cover.isNotEmpty()) { val c = JSONObject(); cover.forEach { (k, v) -> c.put(k, v) }; o.put("c", c) }
+        File(dir, "edits.json").writeText(o.toString())
     }
 
-    @Synchronized fun clear() { group.clear(); excluded.clear(); excludedFrom.clear(); hidden.clear(); loaded = true }
+    @Synchronized fun clear() { group.clear(); excluded.clear(); excludedFrom.clear(); hidden.clear(); cover.clear(); loaded = true }
 
     private fun newId() = "g" + java.util.UUID.randomUUID().toString().replace("-", "").take(10)
 
@@ -65,6 +70,7 @@ class FaceEdits(private val dir: File) {
         from.faces.forEach { group[it.id] = g }
         if (old.isNotEmpty()) group.replaceAll { _, v -> if (v == old) g else v }
         if (old in hidden && into.group !in hidden) hidden.remove(old)
+        if (old.isNotEmpty()) cover.remove(old)?.let { if (g !in cover) cover[g] = it }
         save(); return g
     }
 
@@ -113,6 +119,21 @@ class FaceEdits(private val dir: File) {
         return sel.size
     }
 
+    /**
+     * 1.7.41 设为封面：用 [p] 在照片 [path] 里的那张脸（同一张照片有几张脸时取置信度最高的）。
+     * 返回 false = 这张照片里没有这个人的脸（例如已经移出）。
+     */
+    @Synchronized fun setCover(p: FacePerson, path: String): Boolean {
+        load()
+        val f = p.faces.filter { it.path == path && it.id !in excluded }.maxByOrNull { it.conf } ?: return false
+        val g = ensureGroup(p)
+        cover[g] = f.id
+        save(); return true
+    }
+
+    /** 1.7.41：[p] 的脸里在照片 [paths] 中的那些（移出前记下，给「撤销」用）。 */
+    @Synchronized fun facesIn(p: FacePerson, paths: Set<String>): List<String> = p.faces.filter { it.path in paths }.map { it.id }
+
     @Synchronized fun hide(p: FacePerson, on: Boolean) {
         load()
         val g = ensureGroup(p)
@@ -143,7 +164,9 @@ class FaceEdits(private val dir: File) {
             val ps = sorted.map { it.path }.distinct().filter { !isHiddenPhoto(it) }
             if (ps.isEmpty()) return null
             val anchor = sorted.firstOrNull { names.containsKey(it.id) } ?: sorted.first()
-            return FacePerson(anchor.id, names[anchor.id] ?: "", sorted.first().id, sorted, ps.mapNotNull { byPath[it] }.sortedByDescending { it.time }, g)
+            // 1.7.41：手动封面那张脸还在这个人物里就用它，否则照旧用置信度最高的
+            val face = cover[g]?.takeIf { g.isNotEmpty() && sorted.any { f -> f.id == it } } ?: sorted.first().id
+            return FacePerson(anchor.id, names[anchor.id] ?: "", face, sorted, ps.mapNotNull { byPath[it] }.sortedByDescending { it.time }, g)
         }
         val vis = ArrayList<FacePerson>(); val hid = ArrayList<FacePerson>()
         groups.forEach { (g, m) -> person(m, g)?.let { if (g in hidden) hid.add(it) else vis.add(it) } }
