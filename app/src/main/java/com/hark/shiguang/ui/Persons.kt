@@ -325,16 +325,18 @@ internal class FnPersonLoader(private val members: List<Int>, private val remove
     private companion object { const val CAP = 5000; const val PAGE = 200 }
     private var cursor = 0
     private var all: List<Photo>? = null
+    /** 1.7.47：按天取时某天实际张数可能少于日期表里的数，下一页会和上一页重叠一点：已给出的照片不再给。 */
+    private val seen = HashSet<Int>()
 
     suspend fun load(offset: Int, limit: Int): Pair<List<Photo>, Boolean> {
-        if (offset == 0) { cursor = 0; all = null }
+        if (offset == 0) { cursor = 0; all = null; seen.clear() }
         if (members.size == 1) {
             val id = members[0]
             while (true) {
                 val (l, more) = Repo.personPhotos(id, cursor, limit)
                 cursor += l.size
                 val rm = removed()
-                val f = l.filter { it.id !in rm }
+                val f = l.filter { it.id !in rm && seen.add(it.id) }
                 if (f.isNotEmpty() || !more || l.isEmpty()) return f to (more && l.isNotEmpty())
             }
         }
@@ -349,9 +351,10 @@ internal class FnPersonLoader(private val members: List<Int>, private val remove
             members.map { id ->
                 async {
                     val out = ArrayList<Photo>(); var o = 0
+                    val ids = HashSet<Int>()
                     while (out.size < CAP) {
                         val (l, more) = Repo.personPhotos(id, o, PAGE)
-                        out.addAll(l); o += l.size
+                        l.filterTo(out) { ids.add(it.id) }; o += l.size
                         if (!more || l.isEmpty()) break
                     }
                     out

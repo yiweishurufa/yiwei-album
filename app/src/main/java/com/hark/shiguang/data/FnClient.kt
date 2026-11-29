@@ -4,6 +4,7 @@ import com.hark.shiguang.suspendRunCatching
 import android.util.Base64
 import com.hark.shiguang.HashUtil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -375,7 +376,79 @@ object Repo {
     /** Which parameter shape the server accepted last time (the official name is not documented). */
     private var personShape = -1
 
+    /** 1.7.47：人物的日期表（timeLine）缓存，翻页时不用每页重拿；60 秒过期。 */
+    private val personDaysCache = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, List<DayCount>>>()
+
+    /** 某人出现过的日子（新的在前），GET ai-person/photoLibrary/timeLine?id=。 */
+    suspend fun personDays(personId: Int): List<DayCount> {
+        personDaysCache[personId]?.let { (at, l) -> if (System.currentTimeMillis() - at < 60_000L) return l }
+        val l = FnClient.get("/api/v1/ai-person/photoLibrary/timeLine", mapOf("id" to personId)).list()
+            .map { DayCount(it.optInt("year"), it.optInt("month"), it.optInt("day"), it.optInt("itemCount")) }
+            .filter { it.year > 0 && it.month > 0 && it.day > 0 }
+        personDaysCache[personId] = System.currentTimeMillis() to l
+        return l
+    }
+
+    /** 一天里要取的一段：[day] 那天，从当天第 [offset] 张起取 [limit] 张。 */
+    internal data class DaySlice(val day: DayCount, val offset: Int, val limit: Int)
+
+    /**
+     * 1.7.47：把「第 [offset] 张起取 [limit] 张」换算成按天的几段（纯函数，单测）。飞牛的人物照片接口一次只收一天，
+     * 公开协议笔记：kungfucode-rex/fn-tv-photo docs/fnos-photo-api.md §5b（跨天的范围回 HTTP 400）。
+     */
+    internal fun daySlices(days: List<DayCount>, offset: Int, limit: Int): List<DaySlice> {
+        val out = ArrayList<DaySlice>()
+        var start = 0
+        val end = offset + limit
+        for (d in days) {
+            val n = d.count.coerceAtLeast(0)
+            val dEnd = start + n
+            if (dEnd > offset && start < end) {
+                val from = maxOf(offset, start) - start
+                val to = minOf(end, dEnd) - start
+                if (to > from) out.add(DaySlice(d, from, to - from))
+            }
+            if (dEnd >= end) break
+            start = dEnd
+        }
+        return out
+    }
+
+    private fun dayStr(d: DayCount) = "%04d:%02d:%02d".format(d.year, d.month, d.day)
+
+    /** 按公开协议的写法取人物照片（8 个参数、一次一天）；几天并行，最多同时 4 个请求。日期表为空时返回 null（再试旧写法）。 */
+    private suspend fun personPhotosByDay(personId: Int, offset: Int, limit: Int): Pair<List<Photo>, Boolean>? {
+        val days = personDays(personId)
+        if (days.isEmpty()) return null
+        val total = days.sumOf { it.count.coerceAtLeast(0) }
+        val slices = daySlices(days, offset, limit)
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        val parts = kotlinx.coroutines.coroutineScope {
+            slices.map { sl ->
+                async {
+                    gate.acquire()
+                    try {
+                        val ds = dayStr(sl.day)
+                        FnClient.get("/api/v1/ai-person/photoLibrary/list", mapOf(
+                            "album_id" to personId, "personId" to personId,
+                            "start_time" to "$ds 00:00:00", "startTime" to "$ds 00:00:00",
+                            "end_time" to "$ds 23:59:59", "endTime" to "$ds 23:59:59",
+                            "offset" to sl.offset, "limit" to sl.limit,
+                        )).list().map(Photo::parse)
+                    } finally { gate.release() }
+                }
+            }.map { it.await() }
+        }
+        val l = parts.flatten()
+        return l to (offset + limit < total && slices.isNotEmpty())
+    }
+
     suspend fun personPhotos(personId: Int, offset: Int, limit: Int): Pair<List<Photo>, Boolean> {
+        // 1.7.47：先用公开协议的写法（timeLine + 按天取）；以前的 4 种写法按笔记都会被回 HTTP 400，只能落到搜索兜底（只有第一页）
+        val byDay = suspendRunCatching { personPhotosByDay(personId, offset, limit) }
+            .onFailure { com.hark.shiguang.Diag.log("FACES", "fn person $personId photos by day failed: ${it.javaClass.simpleName}: ${com.hark.shiguang.Diag.mask(it.message.orEmpty())}") }
+            .getOrNull()
+        if (byDay != null && (byDay.first.isNotEmpty() || offset > 0)) return byDay
         val shapes: List<Map<String, Any?>> = listOf(
             mapOf("id" to personId, "offset" to offset, "limit" to limit),
             mapOf("person_id" to personId, "offset" to offset, "limit" to limit),
