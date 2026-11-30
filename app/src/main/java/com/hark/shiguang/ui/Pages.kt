@@ -443,6 +443,7 @@ fun UploadScreen(r: Route.Upload) {
     var target by remember { mutableStateOf("nas") } // "nas" or cloud account id
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var album by remember { mutableStateOf<Album?>(null) }
+    var started by remember { mutableStateOf(false) }
     LaunchedEffect(r) {
         items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { r.uris.mapNotNull { suspendRunCatching { LocalMediaReader.describe(ctx, it) }.getOrNull() } }
         suspendRunCatching { Repo.albums() }.onSuccess { albums = it }
@@ -468,6 +469,8 @@ fun UploadScreen(r: Route.Upload) {
             }
             Spacer(Modifier.height(24.dp))
             GradientButton("开始上传", Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+                if (started) return@GradientButton
+                started = true
                 val c = ctx.applicationContext
                 val tgt = target; val alb = album
                 l.forEach { m ->
