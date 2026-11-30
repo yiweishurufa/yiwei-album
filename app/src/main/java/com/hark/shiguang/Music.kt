@@ -189,12 +189,14 @@ class MusicLib(val sourceKey: String) {
     fun saveDirs(l: List<MusicDir>) {
         dirsTouched = true
         dirs = l
-        runCatching { AtomicFiles.write(File(dir, "config.json"), JSONObject().put("dirs", JSONArray().apply { l.forEach { put(JSONObject().put("path", it.path).put("name", it.name)) } }).toString(2)) }
-            .onFailure { Diag.log("MUSIC", "config save failed: ${it.javaClass.simpleName}: ${it.message}") }
+        scope.launch {   // 写盘放 IO，设置页点完不卡
+            runCatching { AtomicFiles.write(File(dir, "config.json"), JSONObject().put("dirs", JSONArray().apply { l.forEach { put(JSONObject().put("path", it.path).put("name", it.name)) } }).toString(2)) }  // 同步
+                .onFailure { Diag.log("MUSIC", "config save failed: ${it.javaClass.simpleName}: ${it.message}") }
+        }
         MediaIsolation.invalidate(sourceKey)   // 照片 / 视频 tabs and the 影视 scan leave these folders out
         // tracks of removed folders disappear at once
         val keep = tracks.filter { t -> l.any { inDir(t.path, it.path) } }
-        if (keep.size != tracks.size) { tracks.clear(); tracks.addAll(keep); version++; saveLib() }
+        if (keep.size != tracks.size) { tracks.clear(); tracks.addAll(keep); version++; scope.launch { saveLib() } }
     }
 
     private fun loadArtistPhotos() {

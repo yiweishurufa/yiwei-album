@@ -81,8 +81,10 @@ class MovieLib(val sourceKey: String) {
     fun saveDirs(l: List<MovieDir>) {
         dirsTouched = true
         dirs = l
-        runCatching { AtomicFiles.write(File(dir, "config.json"), JSONObject().put("dirs", JSONArray().apply { l.forEach { put(JSONObject().put("path", it.path).put("name", it.name).put("kind", it.kind)) } }).toString(2)) }
-            .onFailure { Diag.log("MOVIES", "config save failed: ${it.javaClass.simpleName}: ${it.message}") }
+        scope.launch {   // 写盘放 IO，设置页点完不卡
+            runCatching { AtomicFiles.write(File(dir, "config.json"), JSONObject().put("dirs", JSONArray().apply { l.forEach { put(JSONObject().put("path", it.path).put("name", it.name).put("kind", it.kind)) } }).toString(2)) }  // 同步
+                .onFailure { Diag.log("MOVIES", "config save failed: ${it.javaClass.simpleName}: ${it.message}") }
+        }
         MediaIsolation.invalidate(sourceKey)   // 1.0.1 #2: 照片/视频 tabs leave these folders out
     }
 
