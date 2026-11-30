@@ -80,11 +80,14 @@ class PhotoSource(val pageSize: Int = 120, val grouped: Boolean = true, private 
         private set
     /** 页面进入时调用：第一页还没加载完成过就加载。 */
     suspend fun start() { if (!started) next() }
+    /** 已请求的条数（含被去重丢掉的）：整页都是重复照片时 offset 也要前进，否则会反复请求同一页。 */
+    private var requested = 0
     suspend fun next() {
         if (loading || !more) return
         loading = true; error = null
         try {
-            val (l, m) = loader(photos.size, pageSize)
+            val (l, m) = loader(requested, pageSize)
+            requested += l.size
             val seen = photos.mapTo(HashSet()) { it.id }
             photos.addAll(l.filter { seen.add(it.id) })
             more = m && l.isNotEmpty()
@@ -96,7 +99,7 @@ class PhotoSource(val pageSize: Int = 120, val grouped: Boolean = true, private 
         }
         loading = false
     }
-    suspend fun refresh() { photos.clear(); more = true; next() }
+    suspend fun refresh() { photos.clear(); requested = 0; more = true; next() }
 }
 
 /** Timeline: walks the day index month by month, like the official web client. */
