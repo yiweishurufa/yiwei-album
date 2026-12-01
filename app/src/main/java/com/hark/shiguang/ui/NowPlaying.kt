@@ -503,8 +503,10 @@ private fun QueuePane() {
             }
             HeaderTextButton("清空", C.Danger) { confirmClear = true }
         }
+        // key 用「歌曲 id + 第几次出现」：删除 / 拖动一首后其它行 key 不变，不整列重建
+        val rowKeys = remember(q) { val seen = HashMap<String, Int>(); q.map { m -> val n = (seen[m.mediaId] ?: 0); seen[m.mediaId] = n + 1; "${m.mediaId}#$n" } }
         LazyColumn(state = st, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Space.l)) {
-            itemsIndexed(q, key = { i, m -> "$i|${m.mediaId}" }) { i, m ->
+            itemsIndexed(q, key = { i, _ -> rowKeys.getOrElse(i) { "x$i" } }) { i, m ->
                 val on = i == MusicState.index
                 if (i == MusicState.index + 1 || (i == 0 && !on)) Text(if (i == 0 && !on) "已播放 · ${MusicState.index} 首" else "接下来 · ${q.size - i} 首", color = C.Sub, style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(start = 22.dp, top = Space.m, bottom = Space.xs).semantics { heading() })
