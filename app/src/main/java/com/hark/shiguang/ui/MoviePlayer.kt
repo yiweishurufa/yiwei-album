@@ -96,6 +96,8 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
     val lib = remember(r.sourceKey) { Movies.lib(r.sourceKey) }
     val item = lib.item(r.itemId)
     val fs = remember(r.sourceKey) { lib.fs }
+    // 审计 P2-19：「从头播放」只在这个页面第一次打开时生效；改系统字体 / 语言导致 Activity 重建后接着看，不再回到 0
+    val fromStart = remember { r.fromStart && FromStartOnce.take(Nav.topKey()) }
 
     // queue: a movie plays the chosen version; a show plays from the chosen episode onward (auto next).
     // 用户 2026-11-02 反馈「播放仍会黑屏」：以前按 item 对象做 key，后台扫描 / 刮削把这一项换成新对象时整个队列重建，
@@ -282,7 +284,7 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
             .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(MC.USAGE_MEDIA).setContentType(MC.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setLoadControl(load).setMediaSourceFactory(DefaultMediaSourceFactory(resolving)).build().apply {
             val items = queue.map { q -> itemFor(q, fileUrl(q), subOffset) }
-            setMediaItems(items, start, if (r.fromStart) 0L else lib.progressOf(queue[start].path)?.takeIf { !it.watched && it.pos > 5_000 }?.pos ?: 0L)
+            setMediaItems(items, start, if (fromStart) 0L else lib.progressOf(queue[start].path)?.takeIf { !it.watched && it.pos > 5_000 }?.pos ?: 0L)
             val a = PlayPrefs.audioLang(showId); val sl = PlayPrefs.subLang(showId)
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setPreferredAudioLanguages(*(listOf(a).filter { it.isNotEmpty() } + listOf("zh", "chi")).toTypedArray())
@@ -326,7 +328,7 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
         t.request(posMs) { _, bm -> mainHandler.post { seekThumb = bm.asImageBitmap() } }
     }
     // 迭代 #52 续播提示：从上次位置接着播时顶部提示一次（hint 6 秒后自动消失）；#51 第一次进播放器显示手势教学
-    val resumeAt = remember(queue) { if (r.fromStart) 0L else lib.progressOf(queue[start].path)?.takeIf { !it.watched }?.pos ?: 0L }
+    val resumeAt = remember(queue) { if (fromStart) 0L else lib.progressOf(queue[start].path)?.takeIf { !it.watched }?.pos ?: 0L }
     var gestureTip by remember { mutableStateOf(!PlayPrefs.gestureTipSeen) }
     LaunchedEffect(Unit) {
         PlayerHints.resume(resumeAt)?.let { hint = it }
@@ -1414,4 +1416,10 @@ private fun ColumnScope.PlayerInfo(player: ExoPlayer, lib: MovieLib, q: QItem, t
     val t = tv?.tier?.takeIf { tv.transcoding(q.path) }
     InfoRow("清晰度", if (t == null) "原画 · 直接播放原文件" else listOf("转码", t.label, t.detail).filter { it.isNotEmpty() }.joinToString(" · ") + "（飞牛影视）")
     InfoRow("缓冲", "已缓冲 ${player.totalBufferedDuration / 1000} 秒" + player.bufferedPercentage.takeIf { it > 0 }?.let { " · 全片 $it%" }.orEmpty())
+}
+
+/** 「从头播放」的一次性开关：以栈条目 key 记，页面重建时已用过就返回 false。 */
+object FromStartOnce {
+    private val used = HashSet<String>()
+    fun take(key: String): Boolean = key.isEmpty() || synchronized(used) { used.add(key) }
 }
