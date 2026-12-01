@@ -383,9 +383,15 @@ object Motion {
 fun ShiGuangTheme(content: @Composable () -> Unit) {
     ThemeState.systemDark = isSystemInDarkTheme()
     val ctx = LocalContext.current
-    Motion.reduced = remember(ThemeState.systemDark) {
-        runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+    // 每次回到前台都重读系统「移除动画」：在系统里开关后不用重启 App
+    fun readReduced() = runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) Motion.reduced = readReduced() }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
     }
+    remember(ThemeState.systemDark) { Motion.reduced = readReduced() }
     val p = ThemeState.current
     val bg by animateColorAsState(p.bg, Motion.state(), label = "bg")
     val scheme = if (p.dark) darkColorScheme(
