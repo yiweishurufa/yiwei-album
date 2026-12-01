@@ -178,7 +178,7 @@ fun RecycleScreen() {
             photos.isEmpty() -> StateMessage(KI.trash(), "回收站是空的", "删除的照片会在这里保留 30 天。")
             else -> PickGrid(photos, sel, onTap = { p, i ->
                 if (sel.isNotEmpty()) sel = if (p.id in sel) sel - p.id else sel + p.id
-                else Nav.push(Route.Viewer(photos.toList(), i))
+                else Nav.push(Route.Viewer(photos.toList(), i, readOnly = true))
             }, onLong = { p -> sel = sel + p.id }, onEnd = { scope.launch { load(false) } })
         }
         androidx.compose.animation.AnimatedVisibility(sel.isNotEmpty(), Modifier.align(Alignment.BottomCenter),

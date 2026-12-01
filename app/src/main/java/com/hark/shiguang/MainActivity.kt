@@ -42,7 +42,7 @@ sealed class Route {
     data object GlobalSearch : Route()
     /** 审查 1 / 用户口述 1：影音页的搜索（搜影片，不是照片）。 */
     data object MovieSearch : Route()
-    data class Viewer(val photos: List<Photo>, val start: Int, val slideshow: Boolean = false) : Route()
+    data class Viewer(val photos: List<Photo>, val start: Int, val slideshow: Boolean = false, val readOnly: Boolean = false) : Route()
     data object Settings : Route()
     data object ConnectionSettings : Route()
     data class CloudBrowse(val accountId: String, val path: String, val title: String) : Route()
@@ -338,7 +338,7 @@ class MainActivity : ComponentActivity() {
                             is Route.Collection -> CollectionScreen(r)
                             Route.Search -> SearchScreen()
                             Route.MovieSearch -> MovieSearchScreen()
-                            is Route.Viewer -> ViewerScreen(r.photos, r.start, r.slideshow)
+                            is Route.Viewer -> ViewerScreen(r.photos, r.start, r.slideshow, r.readOnly)
                             Route.Settings -> SettingsScreen()
                             Route.ConnectionSettings -> ConnectionSettingsScreen()
                             is Route.CloudBrowse -> CloudBrowseScreen(r)

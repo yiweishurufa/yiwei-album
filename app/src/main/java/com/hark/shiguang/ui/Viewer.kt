@@ -73,7 +73,7 @@ import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = false) {
+fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = false, readOnly: Boolean = false) {
     // 1.7.49（审计 P0-3）：列表里同一张照片出现两次时翻页 key 重复会闪退 → 先按 key 去重，起始下标跟着换算
     val deduped = remember(photosIn) { com.hark.shiguang.ViewerPages.distinct(photosIn, startIn) { it.key } }
     val start = deduped.second
@@ -241,7 +241,7 @@ fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = 
                     }
                 }
                 Spacer(Modifier.weight(0.001f))
-                GlassIconButton(KI.moreH(), "更多", overPhoto = true, backdrop = backdrop) { more = true }
+                if (!readOnly) GlassIconButton(KI.moreH(), "更多", overPhoto = true, backdrop = backdrop) { more = true }
             }
         }
         AnimatedVisibility(chromeOn, modifier = Modifier.align(Alignment.BottomCenter),
@@ -251,7 +251,20 @@ fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = 
                 // 底部操作 = 一条玻璃胶囊，里面一排图标（文字只给读屏）；收藏后变成实心心形 + 强调色
                 GlassSurface(Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = CircleShape, backdrop = backdrop, shadow = 0.dp, onDark = true) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        if (p != null) {
+                        if (p != null && readOnly) {
+                            // 回收站里打开：只留「下载」和「恢复」，收藏 / 加相册 / 再删除对已删除的照片没有意义
+                            BarAction(KI.download(), "下载", Color.White) { Ops.download(ctx, listOf(p)) }
+                            BarAction(KI.undo(), "恢复", Color.White) {
+                                scope.launch {
+                                    suspendRunCatching { com.hark.shiguang.data.NasX.recycleRestore(listOf(p.id)) }.onSuccess {
+                                        toast(ctx, "已恢复"); HomeState.dirty = true
+                                        val i = photos.indexOfFirst { it.key == p.key }
+                                        if (i >= 0) photos.removeAt(i)
+                                        if (photos.isEmpty()) com.hark.shiguang.Nav.pop()
+                                    }.onFailure { failToast(ctx, it, "恢复失败") }
+                                }
+                            }
+                        } else if (p != null) {
                             if (!p.isCloud) key(p.id) {
                                 // 读 favTick 让这里在切换收藏后重组（p.collected 是普通字段）；1.7.26 起不再用 key(favTick) 重建，心形的弹跳动画才不会被打断
                                 val on = favTick.let { p.collected }
