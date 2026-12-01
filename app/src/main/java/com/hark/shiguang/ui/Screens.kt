@@ -285,7 +285,7 @@ object HomeState {
     fun stash(accountId: String) { if (accountId.isNotEmpty()) snaps[accountId] = Snap(timeline, albums, persons, places) }
     fun restore(accountId: String) {
         val s = snaps[accountId]
-        if (s == null) clear() else { timeline = s.timeline; albums = s.albums; persons = s.persons; places = s.places }
+        if (s == null) clear() else { FnPersons.reset(); FnAlbums.reset(); FnPlaces.reset(); personsError = null; timeline = s.timeline; albums = s.albums; persons = s.persons; places = s.places }
     }
     fun forget(accountId: String) { snaps.remove(accountId) }
     fun clear() { FnPersons.reset(); FnAlbums.reset(); FnPlaces.reset(); timeline = TimelineSource(); albums = null; persons = null; personsError = null; places = null; ScrollMem.reset() }

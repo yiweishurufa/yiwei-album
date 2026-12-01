@@ -51,7 +51,7 @@ class ScanService : Service() {
                     }
                 }
                 looping = false
-                if (ScanPolicy.paused && hasWorkLeft()) {
+                if (ScanPolicy.paused && withContext(Dispatchers.Default) { hasWorkLeft() }) {
                     // keep a dismissible 「已暂停」 notification with 继续, without holding a foreground service
                     stopForeground(STOP_FOREGROUND_DETACH)
                     getSystemService(NotificationManager::class.java)?.notify(ID, build("整理已暂停", "点「继续」接着扫描和 AI 整理", 0, 0, paused = true))
