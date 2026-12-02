@@ -573,6 +573,9 @@ fun SelectionBar(modifier: Modifier = Modifier, onChanged: () -> Unit = {}) {
     }
 }
 
+/** 删除进行中不让再点一次删除（重复删除会报错）。 */
+private var deleteBusy = false
+
 @Composable
 private fun SelectionBarContent(onChanged: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -582,7 +585,7 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
     val anyNas = sel.any { !it.isCloud }
     val allCloud = sel.isNotEmpty() && sel.all { it.isCloud }
     val inAlbum = AlbumCtx.current
-    var davPick by remember { mutableStateOf(false) }
+    var davPick by remember { mutableStateOf<String?>(null) } // 打开时记下网盘来源，期间选择被清空也不会闪退
     // 退出动画期间选择已经清空：数量停在最后一个非零值，不闪成 0
     var shownCount by remember { mutableIntStateOf(sel.size) }
     if (sel.isNotEmpty()) shownCount = sel.size
@@ -617,12 +620,12 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = Space.xs).padding(bottom = Space.s), horizontalArrangement = Arrangement.SpaceEvenly) {
             if (anyNas) SelAction(k++, KI.heart(), "收藏") {
                 val l = Selection.list
-                Ops.launch { suspendRunCatching { Ops.collect(l, true) }.onSuccess { toast(ctx, "已收藏 ${l.size} 项"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
+                Ops.launch { suspendRunCatching { Ops.collect(l, true) }.onSuccess { toast(ctx, "已收藏 ${l.size} 项"); Selection.finish(l) }.onFailure { failToast(ctx, it, "失败") } }
             }
             SelAction(k++, KI.download(), "下载") { Ops.download(ctx, Selection.list); Selection.clear() }
             SelAction(k++, KI.share(), "分享") { Ops.share(ctx, Selection.list) }
             if (anyNas) SelAction(k++, KI.album(), "加入相册") { albumPick = true }
-            if (allCloud) SelAction(k++, KI.album(), "加入相册") { davPick = true }
+            if (allCloud) SelAction(k++, KI.album(), "加入相册") { davPick = sel.first().source }
             if (inAlbum != null) {
                 if (sel.size == 1) SelAction(k++, KI.photos(), "设为封面") {
                     val p = sel.first()
@@ -630,7 +633,7 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
                 }
                 SelAction(k++, KI.minusCircle(), "移出相册") {
                     val l = Selection.list
-                    Ops.launch { suspendRunCatching { AlbumOps.remove(inAlbum, l) }.onSuccess { toast(ctx, "已移出 ${l.size} 项"); Selection.clear(); onChanged() }.onFailure { failToast(ctx, it, "失败") } }
+                    Ops.launch { suspendRunCatching { AlbumOps.remove(inAlbum, l) }.onSuccess { toast(ctx, "已移出 ${l.size} 项"); Selection.finish(l); onChanged() }.onFailure { failToast(ctx, it, "失败") } }
                 }
             }
             SelExtra.actions.forEach { a -> SelAction(k++, a.icon, a.label, if (a.danger) C.Danger else C.Text) { a.run(Selection.list) } }
@@ -644,14 +647,14 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
     if (albumPick) AlbumPicker(onDismiss = { albumPick = false }) { a ->
         albumPick = false
         val l = Selection.list
-        Ops.launch { suspendRunCatching { Ops.addToAlbum(a, l) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
+        Ops.launch { suspendRunCatching { Ops.addToAlbum(a, l) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.finish(l) }.onFailure { failToast(ctx, it, "失败") } }
     }
-    if (davPick) {
-        val lib = com.hark.shiguang.Dav.lib(sel.first().source)
-        DavAlbumPicker(lib, onDismiss = { davPick = false }) { a ->
-            davPick = false
+    davPick?.let { src ->
+        val lib = com.hark.shiguang.Dav.lib(src)
+        DavAlbumPicker(lib, onDismiss = { davPick = null }) { a ->
+            davPick = null
             val l = Selection.list
-            Ops.launch { suspendRunCatching { lib.addTo(a.id, l.map { it.cloudPath }) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
+            Ops.launch { suspendRunCatching { lib.addTo(a.id, l.map { it.cloudPath }) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.finish(l) }.onFailure { failToast(ctx, it, "失败") } }
         }
     }
     if (confirm) {
@@ -659,9 +662,11 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
         ConfirmDialog("删除 ${sel.size} 项？", if (cloudN > 0 && !com.hark.shiguang.DavRecycle.enabled) "其中 $cloudN 项网盘文件会被直接删除，NAS 照片移到回收站。" else "会移到「最近删除」（回收站），30 天内可以恢复。", "删除",
             onDismiss = { confirm = false }) {
             confirm = false
+            if (deleteBusy) return@ConfirmDialog
+            deleteBusy = true
             val l = Selection.list
             // 部分删除失败时，已删掉的那些也要从列表里消失：以前失败只弹提示，不刷新，已删的照片还留在网格和选择里
-            Ops.launch { suspendRunCatching { Ops.delete(l) }.onSuccess { toast(ctx, "已删除 ${l.size} 项"); Selection.clear(); onChanged() }.onFailure { failToast(ctx, it, "删除失败"); Selection.clear(); onChanged() } }
+            Ops.launch { suspendRunCatching { Ops.delete(l) }.onSuccess { toast(ctx, "已删除 ${l.size} 项"); Selection.finish(l); onChanged() }.onFailure { failToast(ctx, it, "删除失败"); Selection.finish(l); onChanged() }; deleteBusy = false }
         }
     }
 }

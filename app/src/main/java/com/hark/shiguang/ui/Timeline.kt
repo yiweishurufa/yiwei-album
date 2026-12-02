@@ -68,6 +68,8 @@ object Selection {
     fun set(p: Photo, on: Boolean) { val k = key(p); if (on) items[k] = p else items.remove(k) }
     fun has(p: Photo) = items.containsKey(key(p))
     fun clear() { items.clear(); active = false }
+    /** 异步操作完成后只去掉已处理的那批；操作期间用户新选的照片保留。 */
+    fun finish(done: List<Photo>) { done.forEach { items.remove(key(it)) }; if (items.isEmpty()) active = false }
     fun start(p: Photo) { enter(); items[key(p)] = p }
     /** 进入多选（还没选中任何一项，例如搜索页的「选择」按钮）。 */
     fun enter() { if (!active) startedAt = android.os.SystemClock.uptimeMillis(); active = true }
