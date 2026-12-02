@@ -357,11 +357,15 @@ object Repo {
         }
         val out = ArrayList<Person>()
         val zeros = ArrayList<Person>()
+        val seenIds = HashSet<Int>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val key = PERSON_COUNT_KEYS.firstOrNull { o.has(it) && !o.isNull(it) }
             val count = key?.let { o.optInt(it, 0) }
+            // 1.7.58：id 字段缺失（接口改名）时丢掉这条，免得所有人物 id 都是 0、列表 key 重复闪退
+            if (!o.has("id") && !o.has("personId")) continue
             val id = if (o.has("id")) o.optInt("id") else o.optInt("personId")
+            if (!seenIds.add(id)) continue
             val faceId = listOf("faceId", "face_id", "coverFaceId", "cover_face_id", "faceID", "coverFace").firstOrNull { o.has(it) && !o.isNull(it) }?.let { o.optInt(it) } ?: 0
             val name = if (o.isNull("name")) "" else o.optString("name").takeIf { it != "null" }.orEmpty()
             val p = Person(id, name, faceId, (count ?: 0).coerceAtLeast(0))

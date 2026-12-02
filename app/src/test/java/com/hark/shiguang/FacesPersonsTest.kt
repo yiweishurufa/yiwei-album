@@ -48,6 +48,10 @@ class FacesPersonsTest {
         // 全部 0 张 = 张数字段含义变了，宁可显示
         val allZero = Repo.parsePersons(JSONObject("""{"data":{"list":[{"id":1,"faceId":1,"itemCount":0},{"id":2,"faceId":2,"itemCount":0}]}}"""))
         assertEquals(2, allZero.list.size); assertEquals(0, allZero.zero)
+        val noId = Repo.parsePersons(JSONObject("""{"data":[{"name":"A","itemCount":2},{"name":"B","itemCount":3}]}"""))
+        assertEquals(0, noId.list.size)
+        val dup = Repo.parsePersons(JSONObject("""{"data":[{"id":5,"itemCount":2},{"id":5,"itemCount":3},{"personId":6,"itemCount":1}]}"""))
+        assertEquals(listOf(5, 6), dup.list.map { it.id })
         val empty = Repo.parsePersons(JSONObject("""{"code":0,"data":{"list":[]}}"""))
         assertTrue(empty.list.isEmpty()); assertEquals(0, empty.raw)
         assertTrue(Repo.parsePersons(JSONObject("""{"code":0}""")).list.isEmpty())
