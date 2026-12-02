@@ -12,7 +12,11 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hark.shiguang.data.FnClient
 
-class App : Application(), ImageLoaderFactory {
+class App : Application(), ImageLoaderFactory, androidx.work.Configuration.Provider {
+    /** 审计 P2-16：后台任务编号限在 10000–20000，不会和旧版遗留的 7301 号任务撞上而被误取消。 */
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() = androidx.work.Configuration.Builder().setJobSchedulerJobIdRange(10000, 20000).build()
+
     override fun onCreate() {
         super.onCreate()
         StartTrace.mark("Application")
