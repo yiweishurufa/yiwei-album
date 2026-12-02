@@ -1,5 +1,7 @@
 package com.hark.shiguang.ui
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import com.hark.shiguang.suspendRunCatching
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -654,7 +656,8 @@ private fun InfoSheet(p: Photo, onDismiss: () -> Unit) {
                 )
                 if (specs.isNotEmpty()) {
                     Spacer(Modifier.height(Space.m))
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                         specs.forEach { s -> Box(Modifier.clip(CircleShape).background(C.Text.copy(alpha = 0.07f)).padding(horizontal = 12.dp, vertical = 6.dp)) {
                             Text(s, style = Type.badge.copy(fontSize = 12.5.sp, lineHeight = 16.sp), color = C.Text) } }
                     }

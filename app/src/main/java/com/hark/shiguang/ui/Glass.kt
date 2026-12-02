@@ -394,16 +394,15 @@ fun GlassIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc:
  * 1.7.0：只画玻璃的高光边（在内容之上），给自身已经是半透明底色的容器用：对话框、底部面板、下拉菜单。
  * 高光只在上沿明显，往下很快淡出，所以面板下边没有亮线。
  */
-fun Modifier.glassRim(shape: Shape, strength: Float = 1f, fadeAt: Dp = 56.dp): Modifier = composed {
-    val dark = C.P.dark
+fun Modifier.glassRim(shape: Shape, strength: Float = 1f, fadeAt: Dp = 56.dp): Modifier =
     this.drawWithCache {
+        val dark = C.P.dark   // 在缓存块里读主题状态：深浅色切换时自动重建，不需要 composed
         val outline = shape.createOutline(size, layoutDirection, this)
         val path = Path().apply { addOutline(outline) }
         val rim = Brush.verticalGradient(0f to Color.White.copy(alpha = (if (dark) 0.32f else 0.95f) * strength), 1f to Color.Transparent, startY = 0f, endY = fadeAt.toPx())
         val stroke = Stroke(1.dp.toPx())
         onDrawWithContent { drawContent(); drawPath(path, rim, style = stroke) }
     }
-}
 
 /** 对话框 / 面板 / 菜单这类「浮层」的底色：半透明（窗口背后有模糊时更透）。 */
 fun glassOverlayColor(base: Color, windowBlur: Boolean): Color =
