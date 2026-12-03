@@ -215,7 +215,11 @@ class MainActivity : ComponentActivity() {
                 else @Suppress("DEPRECATION") i.getParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM)).orEmpty()
             else -> emptyList()
         }
-        if (uris.isNotEmpty()) { i.action = null; Nav.push(Route.Upload(uris)) }
+        if (uris.isNotEmpty()) {
+            // 能持久授权的来源（文件选择器等）尽量留住读权限，Activity 销毁后排队的上传和「重试」才不会开流失败
+            uris.forEach { u -> runCatching { contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+            i.action = null; Nav.push(Route.Upload(uris))
+        }
         // 1.0.3 #4: tap on the music notification → the full screen player
         // 1.1.0 deep link: intent extra "tab" = photos / videos / albums / discover / settings / media(movies) / music
         i.getStringExtra("tab")?.let { t -> i.removeExtra("tab"); com.hark.shiguang.ui.HomeState.openTab(t); Nav.reset(Route.Home) }
