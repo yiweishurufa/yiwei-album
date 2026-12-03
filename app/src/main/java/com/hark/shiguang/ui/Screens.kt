@@ -88,8 +88,8 @@ class PhotoSource(val pageSize: Int = 120, val grouped: Boolean = true, private 
         try {
             val (l, m) = loader(requested, pageSize)
             requested += l.size
-            val seen = photos.mapTo(HashSet()) { it.id }
-            photos.addAll(l.filter { seen.add(it.id) })
+            val seen = photos.mapTo(HashSet()) { it.key }
+            photos.addAll(l.filter { seen.add(it.key) })
             more = m && l.isNotEmpty()
             started = true
         } catch (t: Throwable) {
