@@ -55,7 +55,11 @@ object VideoSession {
         stop(ctx)
         val open = PendingIntent.getActivity(ctx, 8, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = runCatching { MediaSession.Builder(ctx, player).setId("video").setSessionActivity(open).build() }
+        session = runCatching { MediaSession.Builder(ctx, player).setId("video").setSessionActivity(open).setCallback(object : MediaSession.Callback {
+            override fun onConnect(s: MediaSession, c: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+                if (c.packageName == ctx.packageName || c.isTrusted) MediaSession.ConnectionResult.AcceptedResultBuilder(s).build()
+                else MediaSession.ConnectionResult.reject()
+        }).build() }
             .onFailure { Diag.log("PLAYER", "video session failed: ${it.javaClass.simpleName} ${it.message}") }.getOrNull() ?: return
         runCatching { ctx.startService(Intent(ctx, VideoSessionService::class.java)) }
             .onFailure { Diag.log("PLAYER", "video service start failed: ${it.javaClass.simpleName}") }
