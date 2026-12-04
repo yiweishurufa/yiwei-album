@@ -229,7 +229,7 @@ class MovieLib(val sourceKey: String) {
                         launch {
                             gate.withPermit {
                                 val n = try { scrape(m, found).also { book.ok(m.id) } } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                                    if (error == null) error = e.message
+                                    if (error == null) error = FriendlyError.message(e.message, "扫描失败")
                                     // 密钥无效是设置问题、不是这一部片的问题：不记退避（改好密钥后自动扫描就能接上）
                                     if (!ScrapeFailure.isConfig(e)) { book.fail(m.id); synchronized(this@MovieLib) { failed++ } }
                                     (e as? ScrapeFailure)?.partial ?: m
@@ -250,7 +250,7 @@ class MovieLib(val sourceKey: String) {
                 book.save()
                 // 优化 12：离线 / 登录过期时片库保持上次的内容（items 只在列完文件后才替换）
                 Diag.log("MEDIA", "movie scan failed: ${e.javaClass.simpleName} ${e.message?.take(120)} (keeping ${items.size} cached items)")
-                withContext(Dispatchers.Main) { error = e.message ?: "扫描失败" }
+                withContext(Dispatchers.Main) { error = FriendlyError.message(e.message, "扫描失败") }
             }
             withContext(Dispatchers.Main) { scanning = false; this@MovieLib.quiet = false; phase = "" }
         }

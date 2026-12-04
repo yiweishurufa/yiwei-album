@@ -397,7 +397,7 @@ object Faces {
             catch (e: CancellationException) { Diag.log("FACE", "stopped at ${fl.done}/${fl.total}"); throw e }
             catch (e: Throwable) {
                 // 以前异常会让 running 一直为 true、界面静默；现在记下原因给界面显示
-                Diag.e("FACE", e); fl.error = "人脸识别出错：${e.message ?: e.javaClass.simpleName}"; fl.status = fl.error
+                Diag.e("FACE", e); fl.error = "人脸识别出错：${FriendlyError.message(e.message, "请稍后重试")}"; fl.status = fl.error
             } finally {
                 runCatching { fl.save() }   // finally 里：同步收尾，取消时也要执行完
                 fl.running = false

@@ -70,7 +70,7 @@ fun CastDialog(media: CastMedia?, onDismiss: () -> Unit) {
                                             if (m.startMs > 10_000) { delay(2500); suspendRunCatching { Dlna.seek(d, m.startMs) } }
                                         }
                                     }.onSuccess { CastState.device = d; CastState.title = m.title; CastState.playing = true; CastState.dur = 0; CastState.pos = m.startMs }
-                                        .onFailure { CastState.error = it.message ?: "投屏失败" }
+                                        .onFailure { CastState.error = com.hark.shiguang.FriendlyError.message(it.message, "投屏失败") }
                                     busy = false
                                 }
                             }.padding(vertical = 10.dp, horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -53,7 +53,7 @@ object Transfers {
                     t.state = TState.RUNNING
                     suspendRunCatching { work { p -> t.progress = p.coerceIn(0f, 1f) } }
                         .onSuccess { t.progress = 1f; t.state = TState.DONE }
-                        .onFailure { e -> t.state = TState.FAILED; t.error = e.message ?: "失败"; Diag.e("XFER", e) }
+                        .onFailure { e -> t.state = TState.FAILED; t.error = FriendlyError.message(e.message, "传输失败"); Diag.e("XFER", e) }
                 }
             }
         }

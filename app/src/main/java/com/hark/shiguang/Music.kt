@@ -535,7 +535,7 @@ class MusicLib(val sourceKey: String) {
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 Diag.log("MUSIC", "scan failed: ${e.javaClass.simpleName} ${e.message?.take(120)} (keeping ${tracks.size} cached tracks)" + if (silent) " — background refresh, not shown" else "")
                 // 后台自动刷新失败（离线、NAS 还没连上）：照旧显示上次的列表，不再每次打开都挂一行「刷新失败」
-                if (!silent) withContext(Dispatchers.Main) { error = e.message ?: "扫描失败" }
+                if (!silent) withContext(Dispatchers.Main) { error = FriendlyError.message(e.message, "扫描失败") }
             }
             withContext(Dispatchers.Main) { scanning = false; this@MusicLib.quiet = false; phase = "" }
             book.save()
