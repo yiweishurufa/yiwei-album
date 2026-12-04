@@ -84,7 +84,7 @@ internal class FnTvQuality {
     suspend fun lookup(path: String, file: MediaFile, titles: List<String>, season: Int?, episode: Int?) {
         forPath = path; state = State.Loading
         state = runCatching<State> { State.Ready(FnTv.lookup(file, titles, season, episode)) }
-            .getOrElse { State.Off(if (it is FnTvUnavailable) it.message.orEmpty() else "查询飞牛影视失败：${it.message ?: it.javaClass.simpleName}") }
+            .getOrElse { State.Off(if (it is FnTvUnavailable) it.message.orEmpty() else com.hark.shiguang.FriendlyError.message(it.message, "查询飞牛影视失败")) }
     }
 
     /** Info of [path] when its lookup succeeded. */

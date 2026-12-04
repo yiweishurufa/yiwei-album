@@ -416,7 +416,7 @@ object Faces {
         fl.total = todo.size; fl.done = 0
         Diag.log("FACE", "start manual=$manual: ${lib.photos.size} items, ${fl.scanned.size} scanned, ${todo.size} to do, skipped $skippedByAi (AI: no face / scenery category)")
         suspendRunCatching { model(c) }.onFailure {
-            fl.error = if (!modelPresent(c)) "人脸模型文件缺失（安装包不完整），请更新到最新版" else "人脸模型加载失败：${it.message ?: it.javaClass.simpleName}"
+            fl.error = if (!modelPresent(c)) "人脸模型文件缺失（安装包不完整），请更新到最新版" else FriendlyError.message(it.message, "人脸模型加载失败")
             fl.status = fl.error
             Diag.log("FACE", "model load failed: ${it.javaClass.simpleName}: ${it.message} (present=${modelPresent(c)})")
             return
