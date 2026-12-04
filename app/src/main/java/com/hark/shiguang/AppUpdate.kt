@@ -219,7 +219,7 @@ object AppUpdate {
             Diag.log("UPD", "update failed: ${e.message}")
             progress = -1f; suspendRunCatching { nm?.cancel(4109) }
             withContext(Dispatchers.Main) {
-                android.widget.Toast.makeText(c, "应用内更新失败。${e.message}\n可在更新窗口点「浏览器下载」。", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(c, "${FriendlyError.message(e.message, "应用内更新失败")}\n可在更新窗口点「浏览器下载」。", android.widget.Toast.LENGTH_LONG).show()
             }
             false
         }
