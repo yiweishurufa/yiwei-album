@@ -194,7 +194,7 @@ object LanScan {
 
     private fun baseClient(sf: SocketFactory): OkHttpClient = FnClient.http.newBuilder()
         .connectTimeout(1500, TimeUnit.MILLISECONDS).readTimeout(2000, TimeUnit.MILLISECONDS).callTimeout(3500, TimeUnit.MILLISECONDS)
-        .followRedirects(false).followSslRedirects(false).socketFactory(sf).build()
+        .cookieJar(okhttp3.CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false).socketFactory(sf).build()
 
     /**
      * 只用于「识别」：飞牛默认是自签名证书，正常校验必然失败。这里不发送任何账号、token，只 GET 首页看特征；
