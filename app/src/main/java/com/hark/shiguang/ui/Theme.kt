@@ -391,7 +391,7 @@ fun ShiGuangTheme(content: @Composable () -> Unit) {
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    remember(ThemeState.systemDark) { Motion.reduced = readReduced() }
+    Motion.reduced = remember(ThemeState.systemDark) { readReduced() }
     val p = ThemeState.current
     val bg by animateColorAsState(p.bg, Motion.state(), label = "bg")
     val scheme = if (p.dark) darkColorScheme(
