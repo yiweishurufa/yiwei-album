@@ -82,7 +82,7 @@ object AppUpdate {
                     Store.putStr("upd.mirror", m.id)
                     return t
                 }
-            } catch (e: Exception) { errs += "${m.name}：${e.message ?: e.javaClass.simpleName}"; Diag.log("UPD", "fetch ${m.id} failed: ${e.message}") }
+            } catch (e: Exception) { errs += "${m.name}：${FriendlyError.message(e.message, "连接失败")}"; Diag.log("UPD", "fetch ${m.id} failed: ${e.message}") }
         }
         throw Exception(errs.joinToString("；").ifEmpty { "没有可用的下载源" })
     }
@@ -201,7 +201,7 @@ object AppUpdate {
                         }
                         Store.putStr("upd.mirror", m.id); ok = true; break
                     } catch (e: Exception) {
-                        out.delete(); errs += "${m.name}：${e.message ?: e.javaClass.simpleName}"; Diag.log("UPD", "download ${m.id} failed: ${e.message}")
+                        out.delete(); errs += "${m.name}：${FriendlyError.message(e.message, "连接失败")}"; Diag.log("UPD", "download ${m.id} failed: ${e.message}")
                     }
                 }
                 if (!ok) throw Exception("第 2 步 下载安装包失败：${errs.joinToString("；")}")

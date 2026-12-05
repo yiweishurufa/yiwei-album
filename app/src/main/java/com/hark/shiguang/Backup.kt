@@ -108,12 +108,12 @@ object BackupRunner {
             if (viaQueue) {
                 suspendRunCatching { Transfers.enqueue(m.name, true, "NAS 备份", work) }
                     .onSuccess { enqueued++ }
-                    .onFailure { e -> inFlight.remove(key); Diag.e("BACKUP", e); failures += "${m.name}：${e.message}" }
+                    .onFailure { e -> inFlight.remove(key); Diag.e("BACKUP", e); failures += "${m.name}：${FriendlyError.message(e.message, "上传失败")}" }
             } else {
                 // work 自己在 finally 里移出 inFlight（取消时也会）
                 suspendRunCatching { work {} }
                     .onSuccess { completed++ }
-                    .onFailure { e -> Diag.e("BACKUP", e); failures += "${m.name}：${e.message}" }
+                    .onFailure { e -> Diag.e("BACKUP", e); failures += "${m.name}：${FriendlyError.message(e.message, "上传失败")}" }
             }
         }
         BackupLedger.flush()
