@@ -156,6 +156,6 @@ object LiveMotion {
                 Transfers.saveFile(c, f, "$name.mp4", true)
             }
             withContext(Dispatchers.Main) { toast(c, "已加入传输队列") }
-        }.onFailure { withContext(Dispatchers.Main) { failToast(c, it, "失败") } }
+        }.onFailure { withContext(Dispatchers.Main) { failToast(c, it, "实况保存失败") } }
     }
 }

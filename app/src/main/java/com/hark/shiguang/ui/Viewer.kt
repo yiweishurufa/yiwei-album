@@ -380,11 +380,11 @@ fun AddToAlbumFlow(p: Photo, onDone: () -> Unit) {
         val lib = com.hark.shiguang.Dav.lib(p.source)
         DavAlbumPicker(lib, onDismiss = onDone) { a ->
             onDone()
-            Ops.launch { suspendRunCatching { lib.addTo(a.id, listOf(p.cloudPath)) }.onSuccess { toast(ctx, "已加入「${a.name}」") }.onFailure { failToast(ctx, it, "失败") } }
+            Ops.launch { suspendRunCatching { lib.addTo(a.id, listOf(p.cloudPath)) }.onSuccess { toast(ctx, "已加入「${a.name}」") }.onFailure { failToast(ctx, it, "加入相册失败") } }
         }
     } else AlbumPicker(onDismiss = onDone) { a ->
         onDone()
-        Ops.launch { suspendRunCatching { Ops.addToAlbum(a, listOf(p)) }.onSuccess { toast(ctx, "已加入「${a.name}」") }.onFailure { failToast(ctx, it, "失败") } }
+        Ops.launch { suspendRunCatching { Ops.addToAlbum(a, listOf(p)) }.onSuccess { toast(ctx, "已加入「${a.name}」") }.onFailure { failToast(ctx, it, "加入相册失败") } }
     }
 }
 

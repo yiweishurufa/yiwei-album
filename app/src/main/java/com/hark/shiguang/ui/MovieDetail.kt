@@ -345,7 +345,7 @@ private fun PendingCard(lib: MovieLib, m: MovieItem, g: Tmdb.Hit, onOther: () ->
         }
         TextButton(onClick = {
             busy = true
-            Ops.launch { suspendRunCatching { lib.applyMatch(m, g) }.onSuccess { toast(ctx, "已确认「${g.title}」") }.onFailure { failToast(ctx, it, "失败") }; busy = false }
+            Ops.launch { suspendRunCatching { lib.applyMatch(m, g) }.onSuccess { toast(ctx, "已确认「${g.title}」") }.onFailure { failToast(ctx, it, "确认匹配失败") }; busy = false }
         }, enabled = !busy) { Text(if (busy) "…" else "是它", color = C.Accent) }
         TextButton(onClick = onOther) { Text("不是", color = C.Sub) }
     }

@@ -620,7 +620,7 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
         Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = Space.xs).padding(bottom = Space.s), horizontalArrangement = Arrangement.SpaceEvenly) {
             if (anyNas) SelAction(k++, KI.heart(), "收藏") {
                 val l = Selection.list
-                Ops.launch { suspendRunCatching { Ops.collect(l, true) }.onSuccess { toast(ctx, "已收藏 ${l.size} 项"); Selection.finish(l) }.onFailure { failToast(ctx, it, "失败") } }
+                Ops.launch { suspendRunCatching { Ops.collect(l, true) }.onSuccess { toast(ctx, "已收藏 ${l.size} 项"); Selection.finish(l) }.onFailure { failToast(ctx, it, "收藏失败") } }
             }
             SelAction(k++, KI.download(), "下载") { Ops.download(ctx, Selection.list); Selection.clear() }
             SelAction(k++, KI.share(), "分享") { Ops.share(ctx, Selection.list) }
@@ -629,11 +629,11 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
             if (inAlbum != null) {
                 if (sel.size == 1) SelAction(k++, KI.photos(), "设为封面") {
                     val p = sel.first()
-                    Ops.launch { suspendRunCatching { AlbumOps.setCover(inAlbum, p) }.onSuccess { toast(ctx, "已设为封面"); Selection.clear() }.onFailure { failToast(ctx, it, "失败") } }
+                    Ops.launch { suspendRunCatching { AlbumOps.setCover(inAlbum, p) }.onSuccess { toast(ctx, "已设为封面"); Selection.clear() }.onFailure { failToast(ctx, it, "设置封面失败") } }
                 }
                 SelAction(k++, KI.minusCircle(), "移出相册") {
                     val l = Selection.list
-                    Ops.launch { suspendRunCatching { AlbumOps.remove(inAlbum, l) }.onSuccess { toast(ctx, "已移出 ${l.size} 项"); Selection.finish(l); onChanged() }.onFailure { failToast(ctx, it, "失败") } }
+                    Ops.launch { suspendRunCatching { AlbumOps.remove(inAlbum, l) }.onSuccess { toast(ctx, "已移出 ${l.size} 项"); Selection.finish(l); onChanged() }.onFailure { failToast(ctx, it, "移出失败") } }
                 }
             }
             SelExtra.actions.forEach { a -> SelAction(k++, a.icon, a.label, if (a.danger) C.Danger else C.Text) { a.run(Selection.list) } }
@@ -647,14 +647,14 @@ private fun SelectionBarContent(onChanged: () -> Unit) {
     if (albumPick) AlbumPicker(onDismiss = { albumPick = false }) { a ->
         albumPick = false
         val l = Selection.list
-        Ops.launch { suspendRunCatching { Ops.addToAlbum(a, l) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.finish(l) }.onFailure { failToast(ctx, it, "失败") } }
+        Ops.launch { suspendRunCatching { Ops.addToAlbum(a, l) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.finish(l) }.onFailure { failToast(ctx, it, "加入相册失败") } }
     }
     davPick?.let { src ->
         val lib = com.hark.shiguang.Dav.lib(src)
         DavAlbumPicker(lib, onDismiss = { davPick = null }) { a ->
             davPick = null
             val l = Selection.list
-            Ops.launch { suspendRunCatching { lib.addTo(a.id, l.map { it.cloudPath }) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.finish(l) }.onFailure { failToast(ctx, it, "失败") } }
+            Ops.launch { suspendRunCatching { lib.addTo(a.id, l.map { it.cloudPath }) }.onSuccess { toast(ctx, "已加入「${a.name}」"); Selection.finish(l) }.onFailure { failToast(ctx, it, "加入相册失败") } }
         }
     }
     if (confirm) {

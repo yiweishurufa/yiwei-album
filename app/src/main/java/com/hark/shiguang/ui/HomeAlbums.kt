@@ -171,13 +171,13 @@ internal fun AlbumsTab(dav: Boolean, onBack: (() -> Unit)? = null) {
     renaming?.let { m ->
         InputDialog("重命名相册", m.second, "相册名称", onDismiss = { renaming = null }) { name ->
             renaming = null
-            Ops.launch { suspendRunCatching { AlbumOps.rename(m.first, name); if (!dav) HomeState.albums = Repo.albums() }.onFailure { failToast(ctx, it, "失败") } }
+            Ops.launch { suspendRunCatching { AlbumOps.rename(m.first, name); if (!dav) HomeState.albums = Repo.albums() }.onFailure { failToast(ctx, it, "重命名失败") } }
         }
     }
     deleting?.let { m ->
         ConfirmDialog("删除相册「${m.second}」？", "只删除相册，照片本身不会被删除。", "删除", onDismiss = { deleting = null }) {
             deleting = null
-            Ops.launch { suspendRunCatching { AlbumOps.delete(m.first); if (!dav) HomeState.albums = Repo.albums() }.onFailure { failToast(ctx, it, "失败") } }
+            Ops.launch { suspendRunCatching { AlbumOps.delete(m.first); if (!dav) HomeState.albums = Repo.albums() }.onFailure { failToast(ctx, it, "删除相册失败") } }
         }
     }
 }
