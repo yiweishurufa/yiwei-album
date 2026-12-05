@@ -104,7 +104,7 @@ class DavLib(val accountId: String) {
                 throw e
             } catch (e: Exception) {
                 loadState = LoadState.FAILED
-                error = e.message
+                error = FriendlyError.message(e.message, "连接 WebDAV 失败")
                 Diag.log("DAV", "ensure failed: ${e.message}")
             }
         }
@@ -278,7 +278,7 @@ class DavLib(val accountId: String) {
                 complete = allComplete
                 merged
             }
-        }.onFailure { if (it is CancellationException) { ticker.cancel(); throw it }; error = it.message }
+        }.onFailure { if (it is CancellationException) { ticker.cancel(); throw it }; error = FriendlyError.message(it.message, "扫描 WebDAV 失败") }
         ticker.cancel()
         scanListed = prog.listed.get(); scanKnown = prog.known.get(); scanFound = prog.found.get()
         Diag.log("DAV", "scan ${if (doFull) "full" else "incremental"} roots=${roots.size} resumed=${resume?.size ?: 0}: ${prog.listed.get()} folders (${prog.skipped.get()} unchanged/resumed, skipped), ${all.size} media, complete=$complete, ${System.currentTimeMillis() - t0} ms")
@@ -376,7 +376,7 @@ class DavLib(val accountId: String) {
 
     // ---------------------------------------------------------------- virtual albums (manifest in WebDAV root)
     suspend fun refreshAlbums() {
-        suspendRunCatching { readAlbums() }.onSuccess { albums = it }.onFailure { if (it is CancellationException) throw it; if (albums == null) albums = emptyList(); error = it.message }
+        suspendRunCatching { readAlbums() }.onSuccess { albums = it }.onFailure { if (it is CancellationException) throw it; if (albums == null) albums = emptyList(); error = FriendlyError.message(it.message, "读取 WebDAV 相册失败") }
     }
 
     private suspend fun readAlbums(): List<VAlbum> {

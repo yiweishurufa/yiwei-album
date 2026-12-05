@@ -142,7 +142,7 @@ object AppUpdate {
             val r = latest() ?: return "已是最新版本 ${BuildInfo.label}"
             offer = r; return null
         } catch (e: Exception) {
-            return "检查更新失败。${e.message ?: "网络错误"}"
+            return FriendlyError.message(e.message, "检查更新失败")
         } finally { checking = false }
     }
 
