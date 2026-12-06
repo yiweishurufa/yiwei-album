@@ -589,7 +589,7 @@ object AiRunner {
                         running = false
                         val whenTxt = if (wait >= 3600_000L) java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA).format(java.util.Date(System.currentTimeMillis() + wait)) + " 自动继续"
                             else if (wait >= 120_000L) "${wait / 60_000} 分钟后重试" else "${wait / 1000} 秒后重试"
-                        note = (if (code == 429) "被限流：" else "") + (e.message ?: "AI 接口出错").removePrefix("AI 接口错误（HTTP 429）：").take(150) + " · " + whenTxt
+                        note = (if (code == 429) "被限流：" else "") + FriendlyError.message((e.message ?: "").removePrefix("AI 接口错误（HTTP 429）：").take(150), "AI 识别暂时出错") + " · " + whenTxt
                         Diag.log("AI", "classify failed (${backoff}): ${e.message}")
                         delay(wait)
                         continue
