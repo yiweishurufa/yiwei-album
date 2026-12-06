@@ -64,6 +64,11 @@ fun DavBigFilesScreen(r: Route.DavBigFiles) {
         if (flow == null) { BigFileSkeleton(); return@Page }
         val items = flow.collectAsLazyPagingItems()
         if (items.itemCount == 0 && items.loadState.refresh is androidx.paging.LoadState.Loading) { BigFileSkeleton(); return@Page }
+        val refreshErr = items.loadState.refresh as? androidx.paging.LoadState.Error
+        if (items.itemCount == 0 && refreshErr != null) {
+            StateMessage(KI.archive(), "读取失败", FriendlyError.message(refreshErr.error.message, "读取大文件列表失败"), action = "重试", onAction = { items.retry() })
+            return@Page
+        }
         if (items.itemCount == 0) {
             StateMessage(KI.archive(), "还没有文件", "扫描完成后，这里会按大小列出照片和视频。")
             return@Page
