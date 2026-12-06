@@ -95,7 +95,7 @@ class PhotoSource(val pageSize: Int = 120, val grouped: Boolean = true, private 
         } catch (t: Throwable) {
             // 1.7.30：页面离开（协程取消）不是加载失败：复位 loading 后照常取消，不留「Job was cancelled」错误页、也不停止翻页
             if (t is kotlinx.coroutines.CancellationException) { loading = false; throw t }
-            error = t.message ?: "加载失败"; more = false; started = true
+            error = com.hark.shiguang.FriendlyError.message(t.message, "照片加载失败"); more = false; started = true
         }
         loading = false
     }
@@ -227,7 +227,7 @@ class TimelineSource {
             }
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) { loading = false; throw t }   // 1.7.30：同 PhotoSource.next
-            error = t.message ?: "加载失败"
+            error = com.hark.shiguang.FriendlyError.message(t.message, "照片加载失败")
         }
         loading = false
     }
