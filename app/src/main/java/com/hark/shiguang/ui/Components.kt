@@ -338,8 +338,10 @@ fun GradientButton(text: String, modifier: Modifier = Modifier, loading: Boolean
     val pressed by interaction.collectIsPressedAsState()
     val shape = CircleShape
     val accent = C.Accent
+    // 1.7.75：按下像液体鼓起（glassSwell），API 33+ 手指处亮起跟手的镜面高光（glassLight，彩色玻璃自己的高光边保留）
+    val lens = rememberGlassLens()
     Box(
-        modifier.heightIn(min = 52.dp).glassPress(interaction, 0.6f)
+        modifier.heightIn(min = 52.dp).glassSwell(lens, 0.6f).glassTouch(lens)
             .drawWithCache {
                 val layers = SkeuoShadow.layers(14.dp.toPx(), 0.55f)
                 val outlines = layers.map { l -> shape.createOutline(androidx.compose.ui.geometry.Size(size.width + 2 * l.spread, size.height + 2 * l.spread), layoutDirection, this) }
@@ -349,6 +351,7 @@ fun GradientButton(text: String, modifier: Modifier = Modifier, loading: Boolean
             .background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(accent, Color.White, 0.18f), accent)))
             .then(if (pressed) Modifier.background(Color.Black.copy(alpha = 0.1f)) else Modifier)
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.5f), Color.Transparent)), shape)
+            .glassLight(lens, shape)
             .clickable(interaction, null, enabled = !loading, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .padding(horizontal = Space.xl + 4.dp),
         contentAlignment = Alignment.Center
@@ -362,8 +365,10 @@ fun GradientButton(text: String, modifier: Modifier = Modifier, loading: Boolean
 @Composable
 fun SecondaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    // 1.7.75：按下鼓起 + API 33+ 菲涅尔边缘光与跟手镜面高光
+    val lens = rememberGlassLens()
     Box(
-        modifier.heightIn(min = 52.dp).glassPress(interaction, 0.6f).glass(CircleShape, null, tint = C.Surface, shadow = 6.dp).clip(CircleShape)
+        modifier.heightIn(min = 52.dp).glassSwell(lens, 0.6f).glassTouch(lens).glass(CircleShape, null, tint = C.Surface, shadow = 6.dp, lens = lens).clip(CircleShape)
             .clickable(interaction, null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .padding(horizontal = Space.xl + 4.dp),
         contentAlignment = Alignment.Center

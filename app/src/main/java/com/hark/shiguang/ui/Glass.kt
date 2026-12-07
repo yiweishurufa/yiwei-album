@@ -5,10 +5,20 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
+import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -103,6 +113,9 @@ object Glass {
         return Brush.verticalGradient(listOf(Color.White.copy(alpha = top * strength), Color.White.copy(alpha = 0.04f * strength), Color.White.copy(alpha = bottom * strength)))
     }
 
+    /** 1.7.75 着色器边缘光强度：参考库 rimIntensity 0.55（深色）；浅色玻璃是白底，白光要更亮才看得出（沿用旧高光边的 0.95）。 */
+    fun rimStrength(highlight: Float, dark: Boolean): Float = highlight * (if (dark) 0.55f else 0.95f)
+
     /** 玻璃内上半部的柔光（「镜面反光」），只在玻璃风格下画。 */
     fun sheenBrush(h: Float, dark: Boolean = C.P.dark): Brush = Brush.verticalGradient(
         0f to Color.White.copy(alpha = if (dark) 0.10f else 0.35f), 0.55f to Color.Transparent, startY = 0f, endY = h)
@@ -144,6 +157,10 @@ private class GlassHolder {
     var radius = -1f
     var dark: Boolean? = null
     var pos by mutableStateOf(Offset.Zero)
+    // 1.7.75 光学（API 33+）：上一次的折射参数和据此建好的 RenderEffect（参数不变就复用，静止时不重建）
+    var lensKey: Any? = null
+    var lensFx: Any? = null
+    var applied: Any? = null
 }
 
 /**
@@ -159,6 +176,7 @@ fun Modifier.glass(
     highlight: Float = 1f,
     onDark: Boolean = false,
     solid: Boolean = false,
+    lens: GlassLens? = null,
 ): Modifier = composed {
     val holder = remember { GlassHolder() }
     // onDark：大图查看器、播放器这类永远是黑底的界面，不随浅色主题变白玻璃
@@ -177,6 +195,8 @@ fun Modifier.glass(
             val noise = Glass.noiseBrush()
             val stroke = Stroke(1.dp.toPx())
             val blurPx = blur.toPx()
+            val corner = cornerOf(outline, size)
+            val dp1 = 1.dp.toPx()
             onDrawBehind {
                 if (layers.isNotEmpty()) clipPath(path, ClipOp.Difference) {
                     layers.forEachIndexed { i, l ->
@@ -184,11 +204,15 @@ fun Modifier.glass(
                     }
                 }
                 val blurred = useBackdrop && backdrop != null && Build.VERSION.SDK_INT >= 31 &&
-                    BackdropImpl.draw(this, holder, backdrop, path, blurPx, dark)
+                    BackdropImpl.draw(this, holder, backdrop, path, blurPx, dark,
+                        if (lens != null && Build.VERSION.SDK_INT >= 33) lens.optics(this, corner) else null)
                 drawPath(path, baseTint.copy(alpha = baseTint.alpha * (if (solid) Glass.tintAlphaSolid(blurred) else Glass.tintAlpha(blurred))))
                 if (!blurred) drawPath(path, noise)
                 drawPath(path, sheen)
-                drawPath(path, rim, style = stroke)
+                // 1.7.75：API 33+ 有光学时，高光边换成着色器画的边缘光 + 菲涅尔 + 跟手镜面高光（见 [GlassLens]）
+                val lit = lens != null && Build.VERSION.SDK_INT >= 33 &&
+                    LensImpl.drawLight(this, corner, dp1, Glass.rimStrength(highlight, dark), lens.lightNow(size), 0f)
+                if (!lit) drawPath(path, rim, style = stroke)
             }
         })
 }
@@ -205,9 +229,10 @@ fun GlassSurface(
     highlight: Float = 1f,
     onDark: Boolean = false,
     solid: Boolean = false,
+    lens: GlassLens? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(modifier.glass(shape, backdrop, tint, blur, shadow, highlight, onDark, solid).clip(shape), content = content)
+    Box(modifier.glass(shape, backdrop, tint, blur, shadow, highlight, onDark, solid, lens).clip(shape), content = content)
 }
 
 /**
@@ -251,7 +276,7 @@ private object BackdropImpl {
         return ColorMatrixColorFilter(m)
     }
 
-    fun draw(scope: DrawScope, holder: GlassHolder, b: GlassBackdrop, path: Path, blurPx: Float, dark: Boolean): Boolean {
+    fun draw(scope: DrawScope, holder: GlassHolder, b: GlassBackdrop, path: Path, blurPx: Float, dark: Boolean, optics: LensOptics? = null): Boolean {
         val src = b.node as? RenderNode ?: return false
         if (!b.ready || b.recording) return false
         val nc = scope.drawContext.canvas.nativeCanvas
@@ -259,11 +284,14 @@ private object BackdropImpl {
         val w = scope.size.width.toInt(); val h = scope.size.height.toInt()
         if (w <= 0 || h <= 0) return false
         val node = (holder.node as? RenderNode) ?: RenderNode("glass").also { holder.node = it }
-        if (holder.radius != blurPx || holder.dark != dark) {
-            node.setRenderEffect(RenderEffect.createChainEffect(
+        // 1.7.75：API 33+ 有光学时在「颜色 ∘ 模糊」外面再链一层 AGSL 折射（先模糊、再按圆角形状把边缘往里弯）。
+        val lensFx = if (optics != null && Build.VERSION.SDK_INT >= 33) LensImpl.effect(holder, optics) else null
+        if (holder.radius != blurPx || holder.dark != dark || holder.applied !== lensFx) {
+            val base = RenderEffect.createChainEffect(
                 RenderEffect.createColorFilterEffect(backdropFilter(dark)),
-                RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)))
-            holder.radius = blurPx; holder.dark = dark
+                RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP))
+            node.setRenderEffect(if (lensFx != null) RenderEffect.createChainEffect(lensFx, base) else base)
+            holder.radius = blurPx; holder.dark = dark; holder.applied = lensFx
         }
         node.setPosition(0, 0, w, h)
         val rc = node.beginRecording()
@@ -376,15 +404,17 @@ fun GlassIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc:
                     backdrop: GlassBackdrop? = null, tint: Color = Color.Unspecified, onClick: () -> Unit) {
     val inter = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val shape = androidx.compose.foundation.shape.CircleShape
+    // 1.7.75：按下像一滴液体鼓起来（glassSwell），API 33+ 背后内容在边缘弯折、手指处亮起镜面高光（GlassLens）
+    val lens = rememberGlassLens()
     Box(
-        modifier.size(48.dp).glassPress(inter, 1.4f)
+        modifier.size(48.dp).glassSwell(lens, 1.4f).glassTouch(lens)
             .clickable(inter, null, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = null) { onClick() }
             .semantics { contentDescription = desc },
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) {
         // 有 backdrop（真模糊）时着色用默认深色玻璃；没有时压在照片上用 60% 黑
         Box(Modifier.size(42.dp).glass(shape, backdrop, tint = if (overPhoto && backdrop == null) Color.Black.copy(alpha = 0.6f) else Color.Unspecified,
-            shadow = if (overPhoto) 0.dp else 8.dp, highlight = if (overPhoto) 0.7f else 1f, onDark = overPhoto), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            shadow = if (overPhoto) 0.dp else 8.dp, highlight = if (overPhoto) 0.7f else 1f, onDark = overPhoto, lens = lens), contentAlignment = androidx.compose.ui.Alignment.Center) {
             androidx.compose.material3.Icon(icon, null, tint = if (tint.isSpecified) tint else if (overPhoto) Color.White else C.OnGlass, modifier = Modifier.size(21.dp))
         }
     }
@@ -401,7 +431,15 @@ fun Modifier.glassRim(shape: Shape, strength: Float = 1f, fadeAt: Dp = 56.dp): M
         val path = Path().apply { addOutline(outline) }
         val rim = Brush.verticalGradient(0f to Color.White.copy(alpha = (if (dark) 0.32f else 0.95f) * strength), 1f to Color.Transparent, startY = 0f, endY = fadeAt.toPx())
         val stroke = Stroke(1.dp.toPx())
-        onDrawWithContent { drawContent(); drawPath(path, rim, style = stroke) }
+        // 1.7.75：API 33+ 换成着色器画的边缘光（主光左上、菲涅尔带、从上往下在 fadeAt 内淡出），浮层里仍不叠玻璃材质
+        val corner = cornerOf(outline, size)
+        val dp1 = 1.dp.toPx()
+        val fade = fadeAt.toPx()
+        onDrawWithContent {
+            drawContent()
+            val lit = Build.VERSION.SDK_INT >= 33 && LensImpl.drawLight(this, corner, dp1, Glass.rimStrength(strength, dark) * 1.4f, null, fade)
+            if (!lit) drawPath(path, rim, style = stroke)
+        }
     }
 
 /** 对话框 / 面板 / 菜单这类「浮层」的底色：半透明（窗口背后有模糊时更透）。 */
@@ -438,4 +476,322 @@ fun rememberWindowBlurBehind(radius: Dp = 30.dp): Boolean {
         onDispose {}
     }
     return enabled
+}
+
+// ============================================================================================= 1.7.75 液态玻璃光学
+/*
+ * 参考 Liquid Glass UI（https://liquidglass.onemorethink.dev ，源码 github.com/bilalgursen/liquid-glass ，MIT，React + WebGL2）
+ * 的着色器（engine.ts 片元着色器、controls/glass/refractionMap.ts、physics.ts）用 AGSL 移植的一小部分，只取「看得出来」的几项：
+ *
+ * 1. 边缘折射：圆角矩形 SDF，离边 bevel 以内把背后的内容往里弯 —— bend = −dir · refract · edge^1.6
+ *    （engine.ts：`vec2 bend = -bendDir * refract * pow(bendEdge, bendCurve)`，bendCurve 默认 1.6；
+ *    edge = 1 − smoothstep(0, bevel, −d)；静止 bevel = 0.42 × 短边，来自 physics.ts pressedLens 的 `rest.h * 0.42`）。
+ * 2. 轻微色散：R / B 两个通道沿弯折方向各多 / 少读 dispersion × 0.35（engine.ts `split = uDisp * 0.35`，dispersion 默认 0.12）。
+ * 3. 菲涅尔边缘光：fresnel = (1 − n.z)^6（engine.ts `pow(clamp(1.0 - normal.z, 0, 1), 6.0)`），加一条 1.1dp 的边缘光线；
+ *    主光从左上来，朝光的边 facing² × 0.9、背光的边 away² × 0.55（engine.ts 的 `aimed`），按下时光向手指偏 40%（`lean = uLightMix * 0.4`）。
+ * 4. 跟手镜面高光：按下时在手指处亮起一团高光（主要落在边缘光和菲涅尔带上，玻璃中间只有很淡的一层），手指拖动时跟着走。
+ *    亮起 / 熄灭的弹簧是参考库 LIGHT.rise 0.24 s / fade 0.42 s；高光半径参考 LIGHT.size（0.9 × 长边，36–180 px），
+ *    这里改成 1.4 × 短边、限制在 36–120dp —— 底栏很长，按长边算会把整条底栏都照亮、压低文字对比度。
+ * 5. 选中透镜（底栏指示器）：在同一个着色器里给指示器那一块再叠一个小透镜（放大 + 自己的边缘折射），随指示器滑动。
+ *
+ * 分级：API 33+ 全部；API 31–32 真模糊 + 静态高光边（原样）；API < 31 降级外观（原样）。膨胀 / 透镜滑动等形变动效是 Compose 弹簧，
+ * 所有版本都有；移除动画（Motion.reduced）时不膨胀、不跟手，只在按下时稍微变暗。
+ * 性能：折射只挂在玻璃自己那块小 RenderNode 的 RenderEffect 上；参数没变就复用同一个 RenderEffect（静止时不重建、不重绘）；
+ * 高光是一次 drawRect，读的弹簧值只在动画时变化。播放器（MoviePlayer / PlayerPanels / MiniPlayer）不用这些。
+ */
+
+/** 指示器透镜（玻璃坐标，px）：中心、半宽、半高、放大率。 */
+class InnerLens(val cx: Float, val cy: Float, val hw: Float, val hh: Float, val mag: Float)
+
+/** 一次折射所需的全部参数（data class：参数相同 = 复用上次的 RenderEffect）。 */
+internal data class LensOptics(
+    val w: Float, val h: Float, val radius: Float, val bevel: Float, val refract: Float, val disp: Float,
+    val icx: Float, val icy: Float, val ihw: Float, val ihh: Float, val imag: Float,
+)
+
+/** 一次高光所需的参数：手指位置（玻璃坐标 px）、强度、半径。 */
+internal class LightNow(val x: Float, val y: Float, val strength: Float, val radius: Float)
+
+/**
+ * 一块玻璃的「光学状态」：按压、膨胀、高光位置与亮度（Compose 弹簧，见 Motion.lensPress 等）。
+ * 用法：`val lens = rememberGlassLens()`，玻璃 `.glass(…, lens = lens)`，可按的那一层加 `.glassTouch(lens)`，要膨胀的那一层加 `.glassSwell(lens)`。
+ * 手指坐标按触摸层的中心记，玻璃按自己的中心还原——触摸层与玻璃同心即可（圆钮的 48dp 触摸区包着 42dp 玻璃）。
+ */
+@Stable
+class GlassLens internal constructor(private val scope: CoroutineScope) {
+    internal val press = Animatable(0f)
+    internal val swellX = Animatable(0f)
+    internal val swellY = Animatable(0f)
+    internal val lit = Animatable(0f)
+    internal val lx = Animatable(0f)
+    internal val ly = Animatable(0f)
+    /** 折射强度倍数（1 = 默认）。 */
+    var strength = 1f
+    /** 指示器透镜，在绘制阶段求值（里面读的动画值变化时玻璃会重画）；null = 没有。 */
+    var inner: (DrawScope.() -> InnerLens?)? = null
+
+    /** 按压进度（0–1，弹簧，可略过冲），给调用方做自己的联动（例如指示器跟着膨胀）。 */
+    val pressed: Float get() = press.value
+
+    internal fun down(x: Float, y: Float) {
+        scope.launch { lx.snapTo(x) }; scope.launch { ly.snapTo(y) }
+        if (Motion.reduced) { scope.launch { press.snapTo(1f) }; return }
+        scope.launch { press.animateTo(1f, Motion.lensPress()) }
+        scope.launch { swellX.animateTo(1f, Motion.lensSwellX()) }
+        scope.launch { swellY.animateTo(1f, Motion.lensSwellY()) }
+        scope.launch { lit.animateTo(1f, Motion.lightRise()) }
+    }
+
+    internal fun move(x: Float, y: Float) {
+        if (Motion.reduced) return
+        scope.launch { lx.animateTo(x, Motion.lensDrag()) }
+        scope.launch { ly.animateTo(y, Motion.lensDrag()) }
+    }
+
+    internal fun up() {
+        scope.launch { press.animateTo(0f, Motion.lensPress()) }
+        scope.launch { swellX.animateTo(0f, Motion.lensSwellX()) }
+        scope.launch { swellY.animateTo(0f, Motion.lensSwellY()) }
+        scope.launch { lit.animateTo(0f, Motion.lightFade()) }
+    }
+
+    /** 折射参数（在绘制阶段求值）：静止 refract = 0.24 × 短边，按下到 0.30 × 短边（参考库按钮 37–44 px 的量级按尺寸换算，需真机再调）。 */
+    internal fun optics(scope: DrawScope, corner: Float): LensOptics {
+        val size = scope.size
+        val minSide = kotlin.math.min(size.width, size.height)
+        val p = press.value.coerceIn(0f, 1f)
+        val inn = inner?.invoke(scope)
+        return LensOptics(size.width, size.height, corner, minSide * 0.42f, minSide * (0.24f + 0.06f * p) * strength, 0.12f,
+            inn?.cx ?: 0f, inn?.cy ?: 0f, inn?.hw ?: 0f, inn?.hh ?: 0f, inn?.mag ?: 0f)
+    }
+
+    internal fun lightNow(size: Size): LightNow {
+        val minSide = kotlin.math.min(size.width, size.height)
+        return LightNow(size.width / 2f + lx.value, size.height / 2f + ly.value, lit.value.coerceIn(0f, 1.2f), minSide * 1.4f)
+    }
+}
+
+/** 记住一块玻璃的光学状态。 */
+@Composable
+fun rememberGlassLens(strength: Float = 1f): GlassLens {
+    val scope = rememberCoroutineScope()
+    return remember { GlassLens(scope) }.also { it.strength = strength }
+}
+
+/**
+ * 记录手指（按下 / 拖动 / 抬起）喂给 [lens]：只在 Initial 阶段旁听，不消费事件，不影响 clickable / 滚动。
+ */
+fun Modifier.glassTouch(lens: GlassLens): Modifier = pointerInput(lens) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val cx = size.width / 2f; val cy = size.height / 2f
+        lens.down(down.position.x - cx, down.position.y - cy)
+        try {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!c.pressed) break
+                lens.move(c.position.x - cx, c.position.y - cy)
+            }
+        } finally { lens.up() }
+    }
+}
+
+/**
+ * 按压膨胀：宽、高用两根速度不同的低阻尼弹簧（参考库 hoverX / hoverY），像一滴液体那样鼓起来再晃一下落定。
+ * [amount] 1 = 宽 +5%、高 +3.5%。移除动画时不形变，只在按下时变暗一点。
+ */
+fun Modifier.glassSwell(lens: GlassLens, amount: Float = 1f): Modifier = graphicsLayer {
+    if (Motion.reduced) { alpha = 1f - 0.12f * lens.press.value.coerceIn(0f, 1f); return@graphicsLayer }
+    scaleX = 1f + 0.05f * amount * lens.swellX.value
+    scaleY = 1f + 0.035f * amount * lens.swellY.value
+}
+
+/**
+ * 只画光（API 33+）：给自己不是 [glass] 的面（主按钮的彩色胶囊）加跟手镜面高光；[rim] > 0 时再画菲涅尔边缘光。
+ * 画在背景之后、内容之前。API < 33 什么都不画。
+ */
+fun Modifier.glassLight(lens: GlassLens?, shape: Shape, rim: Float = 0f): Modifier =
+    if (Build.VERSION.SDK_INT < 33) this
+    else this.drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val corner = cornerOf(outline, size)
+        val dp1 = 1.dp.toPx()
+        onDrawBehind { if (Build.VERSION.SDK_INT >= 33) LensImpl.drawLight(this, corner, dp1, rim, lens?.lightNow(size), 0f) }
+    }
+
+/** 形状的圆角半径（px）：圆角矩形取左上角，矩形 0，其它（圆 / 胶囊 / 自定义）按短边一半。 */
+internal fun cornerOf(o: Outline, size: Size): Float = when (o) {
+    is Outline.Rounded -> o.roundRect.topLeftCornerRadius.x
+    is Outline.Rectangle -> 0f
+    else -> kotlin.math.min(size.width, size.height) / 2f
+}
+
+@RequiresApi(33)
+private object LensImpl {
+    private const val SDF = """
+float sdRR(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + float2(r, r);
+    return length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+float2 dirOf(float2 p, float2 b, float r, float d) {
+    float2 g = float2(sdRR(p + float2(1.0, 0.0), b, r) - d, sdRR(p + float2(0.0, 1.0), b, r) - d);
+    return normalize(g + float2(0.000001, 0.000001));
+}
+"""
+
+    /** 折射（RenderEffect，输入 content = 已经调色 + 模糊过的背后内容）。 */
+    private const val LENS = """
+uniform shader content;
+uniform float2 uSize;
+uniform float uRadius;
+uniform float uBevel;
+uniform float uRefract;
+uniform float uDisp;
+uniform float4 uInner;
+uniform float uInnerMag;
+""" + SDF + """
+half4 main(float2 xy) {
+    float2 hs = uSize * 0.5;
+    float2 p = xy - hs;
+    float r = min(uRadius, min(hs.x, hs.y));
+    float d = sdRR(p, hs, r);
+    float2 dir = dirOf(p, hs, r, d);
+    float edge = 1.0 - smoothstep(0.0, max(uBevel, 1.0), -d);
+    float2 bend = -dir * uRefract * pow(edge, 1.6);
+    float2 at = xy;
+    if (uInner.z > 0.5) {
+        float2 lp = xy - uInner.xy;
+        float lr = min(uInner.z, uInner.w);
+        float ld = sdRR(lp, uInner.zw, lr);
+        if (ld < 0.0) {
+            at = uInner.xy + lp / (1.0 + uInnerMag);
+            float2 ldir = dirOf(lp, uInner.zw, lr, ld);
+            float le = 1.0 - smoothstep(0.0, max(lr * 0.84, 1.0), -ld);
+            bend += -ldir * lr * 0.5 * pow(le, 1.6);
+        }
+    }
+    float s = uDisp * 0.35;
+    half4 c = content.eval(at + bend);
+    c.r = content.eval(at + bend * (1.0 + s)).r;
+    c.b = content.eval(at + bend * (1.0 - s)).b;
+    return c;
+}
+"""
+
+    /** 光（直接画）：菲涅尔边缘光 + 跟手镜面高光，输出预乘白光。 */
+    private const val LIGHT = """
+uniform float2 uSize;
+uniform float uRadius;
+uniform float uBevel;
+uniform float uPx;
+uniform float2 uKey;
+uniform float uRim;
+uniform float4 uPointer;
+uniform float uFadeY;
+""" + SDF + """
+half4 main(float2 xy) {
+    float2 hs = uSize * 0.5;
+    float2 p = xy - hs;
+    float r = min(uRadius, min(hs.x, hs.y));
+    float d = sdRR(p, hs, r);
+    float mask = 1.0 - smoothstep(-0.5, 0.5, d);
+    if (mask <= 0.0) { return half4(0.0); }
+    float2 dir = dirOf(p, hs, r, d);
+    float tilt = 1.0 - clamp(-d / max(uBevel, 1.0), 0.0, 1.0);
+    float nz = sqrt(max(1.0 - tilt * tilt, 0.0));
+    float fresnel = pow(1.0 - nz, 6.0);
+    float rw = 1.1 * uPx;
+    float rimLine = 1.0 - smoothstep(0.0, rw * 1.6, abs(d + rw * 1.8));
+    float facing = clamp(dot(dir, uKey), 0.0, 1.0);
+    float away = clamp(-dot(dir, uKey), 0.0, 1.0);
+    float aimed = facing * facing * 0.9 + away * away * 0.55;
+    float a = (rimLine * aimed + fresnel * (0.25 + 0.75 * facing) * 0.6) * uRim;
+    if (uPointer.z > 0.001) {
+        float2 lv = xy - uPointer.xy;
+        float spot = exp(-dot(lv, lv) / max(uPointer.w * uPointer.w, 1.0));
+        a += uPointer.z * spot * (rimLine * 1.1 + fresnel * 0.9 + 0.07);
+    }
+    if (uFadeY > 0.0) { a *= 1.0 - smoothstep(0.0, uFadeY, xy.y); }
+    a = clamp(a, 0.0, 1.0) * mask;
+    return half4(a, a, a, a);
+}
+"""
+
+    private var lensShader: RuntimeShader? = null
+    private var lightShader: RuntimeShader? = null
+    private val paint = android.graphics.Paint()
+    /**
+     * 着色器编译或设参失败（个别 GPU / ROM 的 AGSL 实现）时置 true：之后整个 App 回到 31–32 的外观（真模糊 + 静态高光边），不会崩。
+     * 失败只记一次诊断日志。
+     */
+    @Volatile var broken = false
+        private set
+
+    private fun fail(t: Throwable) {
+        if (broken) return
+        broken = true
+        runCatching { com.hark.shiguang.Diag.log("GLASS", "AGSL 光学关闭：${t.javaClass.simpleName}: ${t.message}") }
+    }
+
+    /** 折射 RenderEffect；失败返回 null（调用方照旧只用颜色 + 模糊）。 */
+    fun effect(holder: GlassHolder, o: LensOptics): RenderEffect? {
+        if (broken) return null
+        val cached = holder.lensFx as? RenderEffect
+        if (cached != null && holder.lensKey == o) return cached
+        return try { buildEffect(holder, o) } catch (t: Throwable) { fail(t); null }
+    }
+
+    private fun buildEffect(holder: GlassHolder, o: LensOptics): RenderEffect {
+        val sh = lensShader ?: RuntimeShader(LENS).also { lensShader = it }
+        sh.setFloatUniform("uSize", o.w, o.h)
+        sh.setFloatUniform("uRadius", o.radius)
+        sh.setFloatUniform("uBevel", o.bevel)
+        sh.setFloatUniform("uRefract", o.refract)
+        sh.setFloatUniform("uDisp", o.disp)
+        sh.setFloatUniform("uInner", o.icx, o.icy, o.ihw, o.ihh)
+        sh.setFloatUniform("uInnerMag", o.imag)
+        // createRuntimeShaderEffect 取的是此刻的 uniform 快照，所以全局共用一个着色器也安全
+        val fx = RenderEffect.createRuntimeShaderEffect(sh, "content")
+        holder.lensFx = fx; holder.lensKey = o
+        return fx
+    }
+
+    /**
+     * [rim] 边缘光强度（0 = 只画手指高光）；[light] 手指高光（null / 强度 0 = 静态）；[fadeY] > 0 时从上往下在这个高度内淡出（面板用）。
+     * 主光从左上（−0.42, −0.91），按下时向手指方向偏 40%。返回 false = 着色器不可用，调用方画旧的高光边。
+     */
+    fun drawLight(scope: DrawScope, corner: Float, dp1: Float, rim: Float, light: LightNow?, fadeY: Float): Boolean {
+        if (broken) return false
+        val w = scope.size.width; val h = scope.size.height
+        if (w <= 0f || h <= 0f) return true
+        val strength = light?.strength ?: 0f
+        if (rim <= 0f && strength <= 0.001f) return true
+        return try { paintLight(scope, w, h, corner, dp1, rim, light, strength, fadeY); true } catch (t: Throwable) { fail(t); false }
+    }
+
+    private fun paintLight(scope: DrawScope, w: Float, h: Float, corner: Float, dp1: Float, rim: Float, light: LightNow?, strength: Float, fadeY: Float) {
+        val sh = lightShader ?: RuntimeShader(LIGHT).also { lightShader = it }
+        var kx = -0.42f; var ky = -0.91f
+        if (light != null && strength > 0.001f) {
+            val dx = light.x - w / 2f; val dy = light.y - h / 2f
+            val len = kotlin.math.sqrt(dx * dx + dy * dy)
+            if (len > 1f) {
+                val lean = 0.4f * strength.coerceAtMost(1f)
+                kx += (dx / len - kx) * lean; ky += (dy / len - ky) * lean
+                val l2 = kotlin.math.sqrt(kx * kx + ky * ky).coerceAtLeast(1e-3f); kx /= l2; ky /= l2
+            }
+        }
+        sh.setFloatUniform("uSize", w, h)
+        sh.setFloatUniform("uRadius", corner)
+        sh.setFloatUniform("uBevel", kotlin.math.min(w, h) * 0.42f)
+        sh.setFloatUniform("uPx", dp1)
+        sh.setFloatUniform("uKey", kx, ky)
+        sh.setFloatUniform("uRim", rim)
+        val radius = (light?.radius ?: 0f).coerceIn(36f * dp1, 120f * dp1)
+        sh.setFloatUniform("uPointer", light?.x ?: 0f, light?.y ?: 0f, strength, radius)
+        sh.setFloatUniform("uFadeY", fadeY)
+        paint.shader = sh
+        scope.drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, w, h, paint) }
+    }
 }

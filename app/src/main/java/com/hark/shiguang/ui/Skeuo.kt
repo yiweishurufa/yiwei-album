@@ -186,11 +186,30 @@ fun SkeuoToggle(on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     val t by animateFloatAsState(if (on) 1f else 0f, Motion.move(), label = "skeuoToggle")
     val dark = C.P.dark
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    // 1.7.75 液态玻璃开关（参考 Liquid Glass UI 的 Switch「钮滑过轨道时鼓成一颗清透的透镜」）：按住或正在滑动时，钮鼓起
+    // （宽 +22%、高 +10%，Motion.lensPress 弹簧）并变成清透玻璃——实色淡到 28%，看得见下面的轨道色，只剩高光边、内侧亮环和左上一点镜面高光；
+    // 松手落定后回到实心白钮。移除动画时不鼓起，只变清透。
+    val crossing = t > 0.02f && t < 0.98f
+    val clear by animateFloatAsState(if (pressed || crossing) 1f else 0f, Motion.lensPress(), label = "knobClear")
     val track = lerp(C.Surface2, C.Accent, t)
     Box(Modifier.alpha(if (enabled) 1f else 0.5f).size(50.dp, 30.dp)
         .toggleable(on, interaction, null, enabled, Role.Switch) { onChange(it) }
         .skeuoInset(CircleShape, track).padding(3.dp)) {
         val knob = if (dark) Color(0xFFE9E8E4) else Color(0xFFFFFFFF)
-        Box(Modifier.offset(x = 20.dp * t).size(24.dp).skeuoPressable(interaction, CircleShape, knob, scale = 0.92f))
+        Box(Modifier.offset(x = 20.dp * t).size(24.dp)
+            .graphicsLayer { if (!Motion.reduced) { scaleX = 1f + 0.22f * clear; scaleY = 1f + 0.1f * clear } }
+            .drawBehind {
+                val c = clear.coerceIn(0f, 1.2f).coerceAtMost(1f)
+                val r = size.minDimension / 2f
+                val dp1 = 1.dp.toPx()
+                drawCircle(Color.Black.copy(alpha = 0.22f * (1f - c)), r, center + Offset(0f, 1.2f * dp1))
+                drawCircle(Brush.verticalGradient(listOf(knob, lerp(knob, Color.Black, 0.06f)), startY = 0f, endY = size.height), r, alpha = 1f - 0.72f * c)
+                // 清透玻璃：边缘亮环（像透镜边缘把光聚起来）+ 高光边 + 左上镜面高光
+                drawCircle(Brush.radialGradient(0.6f to Color.Transparent, 1f to Color.White.copy(alpha = 0.45f * c), center = center, radius = r), r)
+                drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f + 0.4f * c), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.2f + 0.35f * c))),
+                    r - 0.4f * dp1, style = androidx.compose.ui.graphics.drawscope.Stroke(0.8f * dp1))
+                drawCircle(Color.White.copy(alpha = 0.75f * c), r * 0.2f, center + Offset(-r * 0.36f, -r * 0.42f))
+            })
     }
 }

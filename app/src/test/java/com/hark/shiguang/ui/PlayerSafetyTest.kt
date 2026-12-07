@@ -41,6 +41,18 @@ class PlayerSafetyTest {
         }
     }
 
+    /** 1.7.75：液态玻璃光学（折射 / 跟手高光 / 膨胀）不进播放界面——视频、音乐播放器和迷你播放条保持原样。 */
+    @Test fun playerFilesUseNoLiquidOptics() {
+        val root = listOf(File("src/main/java/com/hark/shiguang/ui"), File("app/src/main/java/com/hark/shiguang/ui")).first { it.isDirectory }
+        val banned = listOf("rememberGlassLens(", "glassSwell(", "glassTouch(", "glassLight(", "lens = ", "RuntimeShader")
+        for (name in listOf("MoviePlayer.kt", "PlayerPanels.kt", "MiniPlayer.kt", "NowPlaying.kt")) {
+            val f = File(root, name)
+            if (!f.isFile) continue
+            val text = f.readLines().filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }.joinToString("\n")
+            for (b in banned) assertTrue("$name 里不该用 $b（播放器不加液态玻璃光学，见 1.7.75）", !text.contains(b))
+        }
+    }
+
     /** 1.7.37：播放器按钮点击里抛出的异常被接住（记诊断日志 + 提示），不再让 App 退出；取消异常照常往外抛。 */
     @Test fun playerClickSwallowsExceptions() {
         var ran = false

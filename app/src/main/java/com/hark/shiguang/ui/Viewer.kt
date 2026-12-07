@@ -223,7 +223,9 @@ fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = 
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = Space.s, end = Space.s, top = Space.s), verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(KI.back(), "返回", overPhoto = true, backdrop = backdrop) { requestClose() }
                 Spacer(Modifier.width(Space.xs))
-                if (p != null) GlassSurface(Modifier.weight(1f, fill = false).heightIn(min = 44.dp), shape = CircleShape, backdrop = backdrop, shadow = 0.dp, onDark = true) {
+                // 1.7.75：日期胶囊是一块静止的透镜（API 33+ 照片在边缘弯折），不可点，所以不跟手
+                val dateLens = rememberGlassLens()
+                if (p != null) GlassSurface(Modifier.weight(1f, fill = false).heightIn(min = 44.dp), shape = CircleShape, backdrop = backdrop, shadow = 0.dp, onDark = true, lens = dateLens) {
                     Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f, fill = false).semantics(mergeDescendants = true) {}) {
                             val (t, w) = dayTitle(p.day)
@@ -251,7 +253,9 @@ fun ViewerScreen(photosIn: List<Photo>, startIn: Int, slideshowStart: Boolean = 
             exit = fadeOut(Motion.exit()) + scaleOut(Motion.exit(), targetScale = 0.92f)) {
             Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = Space.l, end = Space.l, bottom = Space.m), contentAlignment = Alignment.Center) {
                 // 底部操作 = 一条玻璃胶囊，里面一排图标（文字只给读屏）；收藏后变成实心心形 + 强调色
-                GlassSurface(Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = CircleShape, backdrop = backdrop, shadow = 0.dp, onDark = true) {
+                // 1.7.75：操作胶囊是透镜：API 33+ 照片在边缘弯折，按哪个图标高光就亮在哪、跟着手指走；按下整条轻微鼓起
+                val barLens = rememberGlassLens()
+                GlassSurface(Modifier.widthIn(max = 420.dp).fillMaxWidth().glassSwell(barLens, 0.3f).glassTouch(barLens), shape = CircleShape, backdrop = backdrop, shadow = 0.dp, onDark = true, lens = barLens) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         if (p != null && readOnly) {
                             // 回收站里打开：只留「下载」和「恢复」，收藏 / 加相册 / 再删除对已删除的照片没有意义

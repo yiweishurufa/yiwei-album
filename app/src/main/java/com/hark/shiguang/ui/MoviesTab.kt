@@ -187,8 +187,11 @@ fun Segmented(items: List<String>, sel: Int, onPick: (Int) -> Unit) {
     // 各项等宽（取最宽的一项），气泡画在槽里（drawBehind），不额外增加图层。
     val view = androidx.compose.ui.platform.LocalView.current
     val n = items.size.coerceAtLeast(1)
-    val x by androidx.compose.animation.core.animateFloatAsState(sel.toFloat(), Motion.liquid(), label = "segX")
+    // 1.7.75：气泡是一颗滑动的透镜（参考 Liquid Glass UI 的 GlassTabs「选中项以玻璃透镜滑过去」）：滑动弹簧 Motion.lensSlide，
+    // 在路上变清透（底色淡一半）、高光边变亮，落定后回到磨砂；文字仍是强调色粗体，对比度不受影响。
+    val x by androidx.compose.animation.core.animateFloatAsState(sel.toFloat(), Motion.lensSlide(), label = "segX")
     val bubble = C.Accent.copy(alpha = if (C.P.dark) 0.26f else 0.16f)
+    val rimTop = Color.White.copy(alpha = if (C.P.dark) 0.34f else 0.9f)
     Row(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
         .glass(CircleShape, null, tint = C.Surface, shadow = 6.dp, highlight = 0.8f).clip(CircleShape).padding(4.dp)
         .drawBehind {
@@ -196,8 +199,15 @@ fun Segmented(items: List<String>, sel: Int, onPick: (Int) -> Unit) {
             val stretch = 1f + kotlin.math.abs(x - sel).coerceAtMost(1f) * 0.3f
             val w = iw * stretch
             val left = (x * iw + iw / 2f - w / 2f).coerceIn(0f, size.width - w)
-            drawRoundRect(bubble, topLeft = androidx.compose.ui.geometry.Offset(left, 0f), size = androidx.compose.ui.geometry.Size(w, size.height),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f))
+            val travel = kotlin.math.abs(x - sel).coerceAtMost(1f)
+            val tl = androidx.compose.ui.geometry.Offset(left, 0f); val sz = androidx.compose.ui.geometry.Size(w, size.height)
+            val cr = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
+            drawRoundRect(bubble.copy(alpha = bubble.alpha * (1f - 0.5f * travel)), topLeft = tl, size = sz, cornerRadius = cr)
+            val sw = 1.dp.toPx()
+            drawRoundRect(Brush.verticalGradient(0f to rimTop.copy(alpha = rimTop.alpha * (0.3f + 0.7f * travel)), 0.5f to Color.Transparent,
+                1f to rimTop.copy(alpha = rimTop.alpha * 0.45f * travel), startY = 0f, endY = size.height),
+                topLeft = androidx.compose.ui.geometry.Offset(left + sw / 2f, sw / 2f), size = androidx.compose.ui.geometry.Size(w - sw, size.height - sw),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius((size.height - sw) / 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
         }) {
         items.forEachIndexed { i, t ->
             val on = i == sel

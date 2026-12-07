@@ -328,6 +328,24 @@ object Motion {
     val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
     /** 1.7.36 正在播放 → 迷你播放条「收起」：300 ms 加速退出。 */
     fun <T> collapse(): FiniteAnimationSpec<T> = tween(if (reduced) 90 else 300, easing = if (reduced) LinearEasing else EmphasizedAccelerate)
+    // ---------------------------------------------------------------- 1.7.75 液态玻璃光学（Glass.kt GlassLens）
+    // 弹簧取自 Liquid Glass UI（github.com/bilalgursen/liquid-glass，MIT）engine.ts 的 SPRINGS / LIGHT：
+    // 它的弹簧写作 ω（rad/s）+ ζ（阻尼比），换成 Compose：stiffness = ω²，dampingRatio = ζ。
+    /** 按压：SPRINGS.press ω16 ζ0.6。 */
+    fun <T> lensPress(): FiniteAnimationSpec<T> = if (reduced) snap() else spring(dampingRatio = 0.6f, stiffness = 256f)
+    /** 膨胀的宽：SPRINGS.hoverX ω17 ζ0.42；高用 [lensSwellY]，两者速度不同、不同步过冲，玻璃像一滴液体那样晃一下。 */
+    fun <T> lensSwellX(): FiniteAnimationSpec<T> = if (reduced) snap() else spring(dampingRatio = 0.42f, stiffness = 289f)
+    /** 膨胀的高：SPRINGS.hoverY ω12 ζ0.34。 */
+    fun <T> lensSwellY(): FiniteAnimationSpec<T> = if (reduced) snap() else spring(dampingRatio = 0.34f, stiffness = 144f)
+    /** 选中透镜滑到新的一项：SPRINGS.slide ω14 ζ0.75。 */
+    fun <T> lensSlide(): FiniteAnimationSpec<T> = if (reduced) snap() else spring(dampingRatio = 0.75f, stiffness = 196f)
+    /** 跟手（高光跟着手指）：SPRINGS.drag ω40 ζ≈1。 */
+    fun <T> lensDrag(): FiniteAnimationSpec<T> = if (reduced) snap() else spring(dampingRatio = 1f, stiffness = 1600f)
+    /** 按下时高光亮起：LIGHT.rise 0.24 s、riseBounce 0.2 → ω = 2π/0.24 ≈ 26.2，ζ = 0.8。 */
+    fun <T> lightRise(): FiniteAnimationSpec<T> = if (reduced) snap() else spring(dampingRatio = 0.8f, stiffness = 686f)
+    /** 松手后高光熄灭：LIGHT.fade 0.42 s、无回弹 → ω ≈ 15，ζ = 1。 */
+    fun <T> lightFade(): FiniteAnimationSpec<T> = if (reduced) snap() else spring(dampingRatio = 1f, stiffness = 224f)
+
     /** 1.7.26 一次性装饰动画（收藏粒子、成功勾的描线）的时长；移除动画时调用方不播。 */
     const val BURST = 520
     /** 按下底栏图标时缩到的比例（比卡片的 [PRESS_SCALE] 更明显：图标小、需要看得出）。 */

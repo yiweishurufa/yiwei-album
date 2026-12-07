@@ -295,16 +295,30 @@ private fun BottomBar(modifier: Modifier, backdrop: GlassBackdrop) {
     if (Selection.active) return
     val view = androidx.compose.ui.platform.LocalView.current
     val selIdx = tabs.indexOfFirst { HomeState.tab == it.index || (it.index == 0 && HomeState.tab == 2) }.coerceAtLeast(0)
+    // 1.7.75 液态玻璃光学（Glass.kt GlassLens）：整条底栏是一块透镜——API 33+ 背后内容在边缘弯折、轻微色散，手指处亮起
+    // 跟手的镜面高光；选中指示器是透镜里的小透镜，滑动时（Motion.lensSlide）变清透、鼓起、放大背后内容，落定后回到磨砂。
+    val lens = rememberGlassLens()
+    val pad = 5.dp
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
-        GlassSurface(Modifier.fillMaxWidth().height(66.dp), shape = CircleShape, backdrop = backdrop, shadow = 18.dp, solid = true) {
-            BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
-                val w = maxWidth / tabs.size
-                val x by animateDpAsState(w * selIdx, Motion.liquid(), label = "bubbleX")
-                val stretch = 1f + (kotlin.math.abs((w * selIdx - x).value) / w.value).coerceAtMost(1f) * 0.34f
-                val bubble = C.Accent.copy(alpha = if (C.P.dark) 0.24f else 0.16f)
-                val rim = Glass.rimBrush(0.9f)
+        BoxWithConstraints(Modifier.fillMaxWidth().height(66.dp)) {
+            val w = (maxWidth - pad * 2) / tabs.size
+            val xs = animateDpAsState(w * selIdx, Motion.lensSlide(), label = "bubbleX")
+            val x by xs
+            // 0 = 落定，1 = 正在滑过整整一格：越在路上越清透、越鼓
+            val travel = (kotlin.math.abs((w * selIdx - x).value) / w.value).coerceAtMost(1f)
+            lens.inner = {
+                val t = (kotlin.math.abs((w * selIdx - xs.value).value) / w.value).coerceAtMost(1f)
+                val padPx = pad.toPx(); val wPx = w.toPx()
+                InnerLens(cx = padPx + xs.value.toPx() + wPx / 2f, cy = size.height / 2f, hw = wPx / 2f * (1f + 0.18f * t), hh = (size.height / 2f - padPx) * (1f + 0.1f * t),
+                    mag = 0.05f + 0.16f * t + 0.05f * lens.pressed.coerceIn(0f, 1f))
+            }
+        GlassSurface(Modifier.fillMaxSize().glassSwell(lens, 0.22f).glassTouch(lens), shape = CircleShape, backdrop = backdrop, shadow = 18.dp, solid = true, lens = lens) {
+            Box(Modifier.fillMaxSize().padding(pad)) {
+                val stretch = 1f + travel * 0.34f
+                val bubble = C.Accent.copy(alpha = (if (C.P.dark) 0.24f else 0.16f) * (1f - 0.55f * travel))
+                val rim = Glass.rimBrush((0.9f + 0.6f * travel).coerceAtMost(1.05f))
                 Box(Modifier.offset(x = x).width(w).fillMaxHeight()
-                    .graphicsLayer { scaleX = stretch; scaleY = 1f - (stretch - 1f) * 0.3f }
+                    .graphicsLayer { scaleX = stretch; scaleY = 1f - (stretch - 1f) * 0.3f + 0.12f * travel }
                     .clip(CircleShape).background(bubble)
                     .border(1.dp, rim, CircleShape))
                 Row(Modifier.fillMaxSize()) {
@@ -333,6 +347,7 @@ private fun BottomBar(modifier: Modifier, backdrop: GlassBackdrop) {
                 }
             }
         }
+        }
     }
 }
 
@@ -357,10 +372,12 @@ private fun HomeTopCapsule(backdrop: GlassBackdrop) {
     if (t == null && (p < 0.01f || !mine)) return
     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp), contentAlignment = Alignment.TopCenter) {
         val drop = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
+        // 1.7.75：顶栏胶囊也是透镜（API 33+ 边缘折射 + 跟手高光），按下像液体一样鼓起
+        val lens = rememberGlassLens()
         GlassSurface(Modifier.graphicsLayer {
             alpha = p.coerceIn(0f, 1f); val sc = 0.78f + 0.22f * p; scaleX = sc; scaleY = sc; translationY = (1f - p) * drop
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-        }.heightIn(min = 50.dp), shape = CircleShape, backdrop = backdrop) {
+        }.glassSwell(lens, 0.6f).glassTouch(lens).heightIn(min = 50.dp), shape = CircleShape, backdrop = backdrop, lens = lens) {
             Row(Modifier.padding(start = 22.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(last, style = MaterialTheme.typography.titleLarge.copy(fontFamily = Type.numFamily, fontFeatureSettings = Type.TNUM), color = C.OnGlass,
                     maxLines = 1, modifier = Modifier.semantics { heading() })
@@ -427,8 +444,10 @@ fun TopSwitch(search: SearchScope = SearchScope.Photos, showDate: Boolean = true
             // 1.7.0：来源胶囊 = 玻璃胶囊（压在照片上时深色着色 + 白字），按下液体形变；状态点 7dp（绿 = 在线，红 = 连不上）
             // 1.7.16：压在照片上必须 onDark = true（和右边的 GlassIconButton 一致），否则浅色主题下高光按浅色画（35% 白），白字约 3.4:1。
             val srcPress = remember { MutableInteractionSource() }
-            Row(Modifier.heightIn(min = 44.dp).glassPress(srcPress)
-                .glass(CircleShape, null, tint = if (overPhoto) Color.Black.copy(alpha = 0.6f) else Color.Unspecified, shadow = if (overPhoto) 0.dp else 8.dp, highlight = if (overPhoto) 0.7f else 1f, onDark = overPhoto)
+            // 1.7.75：按下鼓起 + API 33+ 跟手镜面高光与菲涅尔边缘光（这里没有 backdrop，不折射）
+            val srcLens = rememberGlassLens()
+            Row(Modifier.heightIn(min = 44.dp).glassSwell(srcLens, 0.8f).glassTouch(srcLens)
+                .glass(CircleShape, null, tint = if (overPhoto) Color.Black.copy(alpha = 0.6f) else Color.Unspecified, shadow = if (overPhoto) 0.dp else 8.dp, highlight = if (overPhoto) 0.7f else 1f, onDark = overPhoto, lens = srcLens)
                 .clip(CircleShape)
                 .clickable(srcPress, null, role = Role.Button, onClickLabel = "切换来源") { open = true }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
