@@ -316,7 +316,8 @@ private fun TrackRow(t: Track, sourceKey: String, showNo: Boolean = false, index
     if (manual) MusicManualSearch(t, sourceKey) { manual = false }
     Box {
         // 1.6.6：正在播放的这首 = 封面上压一层三根跳动小柱（只在真在播时动）+ 标题强调色；时长等宽数字次要色
-        val sub = listOf(t.displayArtist, t.cleanAlbum).filter { it.isNotBlank() }.joinToString(" · ")
+        // 1.7.76：用户要求歌曲列表只显示歌名、歌手和格式（去掉专辑名与时长；时长仍保留在读屏描述里）
+        val sub = t.displayArtist
         Row(Modifier.fillMaxWidth().enterRise(index).combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = "更多操作")
             .semantics(mergeDescendants = true) {
                 contentDescription = listOfNotNull(t.displayTitle, sub.takeIf { it.isNotEmpty() }, if (fav) "已喜欢" else null, if (playing) "正在播放" else null,
@@ -342,7 +343,6 @@ private fun TrackRow(t: Track, sourceKey: String, showNo: Boolean = false, index
                     Text(sub, color = C.Sub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (t.durationMs > 0) Text(Music.fmt(t.durationMs), color = C.Sub, style = MaterialTheme.typography.labelSmall.merge(Type.num), modifier = Modifier.padding(start = Space.s))
             IconButton(onClick = { menu = true }) { Icon(KI.more(), "更多", tint = C.Sub, modifier = Modifier.size(18.dp)) }
         }
         AppDropdownMenu(menu, onDismissRequest = { menu = false }) {
