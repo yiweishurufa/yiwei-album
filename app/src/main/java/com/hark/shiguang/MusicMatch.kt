@@ -80,7 +80,8 @@ object MusicMatch {
         return qs.any { a -> cs.any { b -> a == b || (a.length >= 2 && b.length >= 2 && (a.contains(b) || b.contains(a))) } }
     }
 
-    private fun knownArtists(q: Query) = q.artists.filter { it.isNotBlank() && it != "未知歌手" }
+    /** 1.7.78/79：「群星 / Various Artists」「未知艺术家」不算已知歌手（拿它对歌手只会扣分，真歌手的版本永远配不上）。 */
+    private fun knownArtists(q: Query) = q.artists.filter { it.isNotBlank() && it != "未知歌手" && !MusicArtist.isUnknown(it) && !MusicArtist.isVarious(it) }
 
     private fun versionMismatch(a: String, b: String): Int = VERSION_TAGS.count { it.containsMatchIn(a) != it.containsMatchIn(b) }
 
@@ -97,6 +98,8 @@ object MusicMatch {
     }
 
     fun score(q: Query, c: Cand): Scored? {
+        // 1.7.78/79：哈希 / UUID 一类无意义的名字不参与匹配（不乱猜）
+        if (MusicName.meaningless(q.title)) return null
         val ts = titleScore(q.title, c.title)
         if (ts <= 0.0) return null
         val known = knownArtists(q)

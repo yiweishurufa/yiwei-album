@@ -295,7 +295,7 @@ private fun MusicScanBar(lib: MusicLib) {
     )
 }
 
-/** Format badge: lossless / DSD / formats played by the compatibility engine. */
+/** Format badge: lossless / DSD / formats played by the compatibility engine（正在播放页的「无损」标用它，不变）。 */
 internal fun badge(t: Track): String? = when (t.ext) {
     "flac", "ape", "wv", "wav", "aiff", "aif", "aifc", "alac" -> t.ext.uppercase().let { if (it == "AIF" || it == "AIFC") "AIFF" else it }
     "dsf", "dff" -> "DSD"
@@ -303,6 +303,9 @@ internal fun badge(t: Track): String? = when (t.ext) {
     "wma" -> "WMA"
     else -> null
 }
+
+/** 1.7.78/79 歌曲列表的格式标：每首都标（MP3 / AAC 也标），文件头读出的编码优先、扩展名兜底，见 [Music.formatBadge]。 */
+internal fun rowBadge(t: Track): String? = Music.formatBadge(t.ext, t.codec)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -337,7 +340,7 @@ private fun TrackRow(t: Track, sourceKey: String, showNo: Boolean = false, index
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (fav) Icon(KI.heartSolid(), null, tint = C.Accent, modifier = Modifier.padding(end = Space.xs).size(12.dp))
-                    badge(t)?.let { b ->
+                    rowBadge(t)?.let { b ->
                         Text(b, color = C.Sub, style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, modifier = Modifier.padding(end = Space.xs + 1.dp).clip(RoundedCornerShape(3.dp)).background(C.Chip).padding(horizontal = 3.dp, vertical = 1.dp))
                     }
                     Text(sub, color = C.Sub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

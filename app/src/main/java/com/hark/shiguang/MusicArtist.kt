@@ -37,6 +37,18 @@ object MusicArtist {
     /** 「未知艺术家」一类占位（含「(未知Artist)」「<unknown>」「Unknown Artist」）。空字符串也算。 */
     fun isUnknown(s: String): Boolean = key(s) in UNKNOWN_KEYS
 
+    private val VARIOUS_KEYS = setOf(
+        "群星", "众星", "众艺人", "多歌手", "多位歌手", "多艺人", "合辑", "合集", "群星合唱", "variousartists", "various", "va", "variousartist", "群星演唱",
+    )
+
+    /**
+     * 1.7.78/79：「群星 / 闽南群星 / 华语群星 / Various Artists / V.A.」这类合辑占位：不是真正的歌手。歌名或文件名里拆出了真歌手时用真歌手，
+     * 联网匹配时也不拿它去对歌手（否则「歌手没对上」扣分，永远配不上）。
+     */
+    private fun placeholder(s: String) = s.isBlank() || isUnknown(s) || isVarious(s)
+
+    fun isVarious(s: String): Boolean { val k = key(s); return k.isNotEmpty() && (k in VARIOUS_KEYS || k.endsWith("群星")) }
+
     private val YEAR = "(?:19|20)\\d{2}"
     private val YEAR_BRACKET_HEAD = Regex("^[\\[(【]\\s*$YEAR\\s*[\\])】]\\s*(.+)$")
     private val YEAR_SEP_HEAD = Regex("^$YEAR\\s*[-._、:]\\s*(\\D.*)$")
@@ -112,7 +124,7 @@ object MusicArtist {
         return s
     }
 
-    private val SPLIT = Regex("\\s*(?:/|;|、|&|,|\\s+feat\\.?\\s+|\\s+ft\\.?\\s+|\\s+featuring\\s+|\\s+x\\s+|\\s+×\\s+)\\s*", RegexOption.IGNORE_CASE)
+    private val SPLIT = Regex("\\s*(?:/|;|、|&|,|\\s+feat\\.?\\s+|\\s+ft\\.?\\s+|\\s+featuring\\s+|\\s+x\\s+|\\s+×\\s+|\\s+vs\\.?\\s+|(?<=\\p{IsHan})\\s*vs\\.?\\s*(?=\\p{IsHan}))\\s*", RegexOption.IGNORE_CASE)
 
     /** 不清洗、只按分隔符拆（全角已转半角）。 */
     fun rawParts(raw: String): List<String> = MusicName.normalizeWidth(raw).replace('；', ';').replace('，', ',').split(SPLIT).map { it.trim() }.filter { it.isNotEmpty() }
@@ -173,7 +185,15 @@ object MusicArtist {
         val tagged: Boolean = false,
         val onlineArtist: String = "",
     ) {
-        val rawArtist: String get() = artist.ifBlank { albumArtist }.ifBlank { parsedArtist }
+        /**
+         * 1.7.78/79：依次取标签歌手、专辑歌手、歌名 / 文件名里拆出的歌手中第一个「真名字」（不是空、未知、群星）；都不是真名字时退回
+         * 第一个「群星」类（总比未知好），再退回标签原值。以前标签写着「闽南群星 / 未知艺术家」时，标题里的真歌手永远用不上。
+         */
+        val rawArtist: String get() {
+            val l = listOf(artist, albumArtist, parsedArtist)
+            return l.firstOrNull { it.isNotBlank() && !isUnknown(it) && !isVarious(it) }
+                ?: l.firstOrNull { it.isNotBlank() && isVarious(it) } ?: artist.ifBlank { albumArtist }.ifBlank { parsedArtist }
+        }
         /** 用来判断缓存的结果是否还对应这首歌现在的信息。 */
         val sig: Int by lazy { (artist + "\u0001" + albumArtist + "\u0001" + parsedArtist + "\u0001" + title + "\u0001" + onlineArtist).hashCode() }
     }
@@ -195,6 +215,8 @@ object MusicArtist {
         val raw = i.rawArtist
         val online = i.onlineArtist.takeIf { it.isNotBlank() && !isUnknown(it) }
         if (raw.isBlank() || isUnknown(raw)) return Fix(online?.let { split(it) } ?: listOf(UNKNOWN), null, i.sig)
+        // 1.7.78/79：只有「群星」类、联网高分匹配给了真歌手 → 用真歌手
+        if (isVarious(raw) && online != null) return Fix(split(online), null, i.sig)
         val parts = rawParts(raw)
         if (parts.size == 1 && digitLed(parts[0])) {
             val p = parts[0]
@@ -205,6 +227,11 @@ object MusicArtist {
             if (numberPrefixed(p) && title.isNotEmpty() && !isUnknown(title) && !numberPrefixed(title) && split(title).first() != UNKNOWN) {
                 return Fix(split(title), titleFromArtistSlot(p), i.sig)
             }
+        }
+        // 1.7.78/79：文件名「歌名 - 歌手」被按「歌手 - 歌名」拆反了（没有标签歌手，拆出的「歌手」不是已知歌手，「歌名」却正好是已知歌手）→ 对调
+        if (placeholder(i.artist) && placeholder(i.albumArtist) && raw == i.parsedArtist && known.isNotEmpty() && key(raw) !in known) {
+            val t = MusicName.normalizeWidth(i.title)
+            if (t.isNotEmpty() && !isUnknown(t) && rawParts(t).all { key(clean(it)) in known }) return Fix(split(t), clean(raw).ifEmpty { raw }, i.sig)
         }
         val out = parts.map { p ->
             val c = clean(p)

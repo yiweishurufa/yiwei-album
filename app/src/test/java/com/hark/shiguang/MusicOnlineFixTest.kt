@@ -31,7 +31,7 @@ class MusicOnlineFixTest {
     }
 
     @Test fun upgradeRequeriesOnceWithoutCover() {
-        assertEquals(4, Music.ONLINE_VER)
+        assertEquals(5, Music.ONLINE_VER)
         assertTrue("1.7.42 及以前查过、没封面的歌升级后再查一次", Music.needsOnline(t(art = null, onVer = 3)))
         assertFalse(Music.needsOnline(t(art = "/x.jpg", onVer = 3)))
         assertTrue("没查过、缺封面的照查", Music.needsOnline(t(art = null, online = false, onVer = 0)))

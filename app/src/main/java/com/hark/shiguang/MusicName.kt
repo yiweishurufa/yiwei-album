@@ -14,6 +14,13 @@ package com.hark.shiguang
  * 4. 「歌手 - 歌名」「歌名 - 歌手」拆分：哪边是已知歌手名（标签里的歌手、专辑歌手）哪边就是歌手；
  *    两边都不认识时：[fromFileName]（文件名猜的）按最常见的「歌手 - 歌名」取右边，标签里的标题保持原样（不乱拆）。
  * 5. 清掉首尾残留的分隔符、引号、书名号外的空括号。清完是空的就退回原文。
+ *
+ * 1.7.78/79（用户 2026-12-08 截图「音乐刮削有问题」）补充：
+ * - 开头的乱码符号 / 表情 / %（「%-XMASwu(吴骜)」「🏝-ZzHh…」）去掉；开头的括号、书名号、引号不动（「(Nice Dream)」是真歌名）。
+ * - 「《歌名》 歌手」「歌手《歌名》」：书名号里是歌名，另一边像歌手名（不含 Live / 主题曲 等版本词）时是歌手；只有「《歌名》」时去掉书名号。
+ * - 「歌名(歌手)」：括号里正好是已知歌手，或（没有可信歌手时）是 2–4 个汉字的人名（「完整」「粤语版」这类描述词不算）。
+ * - 多歌手分隔符加上 vs（「卓依婷vs林正桦」）；文件名「歌名 - 甲&乙」右边是多位歌手、左边不是时按「歌名 - 歌手」拆。
+ * - [meaningless]：哈希 / UUID / 长数字 / 录音机编号这类无意义的名字原样保留，不拆、不拿去联网搜（搜了也只会错配）。
  */
 object MusicName {
 
@@ -107,7 +114,7 @@ object MusicName {
         }
     }
 
-    private val ART_SPLIT = Regex("\\s*(?:/|;|；|、|&|＆|,|，| feat\\.? | ft\\. | x )\\s*", RegexOption.IGNORE_CASE)
+    private val ART_SPLIT = Regex("\\s*(?:/|;|；|、|&|＆|,|，| feat\\.? | ft\\. | x |\\s+vs\\.?\\s+|(?<=\\p{IsHan})\\s*vs\\.?\\s*(?=\\p{IsHan}))\\s*", RegexOption.IGNORE_CASE)
     /** 和 [Music.splitArtists] 同样的拆法（这里不依赖 Music，便于单测）。 */
     fun splitArtists(s: String): List<String> = s.split(ART_SPLIT).map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -122,13 +129,19 @@ object MusicName {
         val orig = raw.trim()
         if (orig.isEmpty()) return Parsed("")
         var s = normalizeWidth(orig).replace(EXT, "").replace('_', ' ').replace(Regex("\\s+"), " ").trim()
+        // 1.7.78/79：哈希 / UUID 一类名字原样保留（不去「音轨号」、不拆歌手）
+        if (meaningless(s)) return Parsed(s)
         s = stripJunk(s)
+        s = stripLeadingJunk(s)
         var (rest, no) = stripTrackNo(s, tagTrack, lenient = fromFileName)
         s = rest
+        val realArtists = artists.filter { it.isNotBlank() && !MusicArtist.isUnknown(it) && !MusicArtist.isVarious(it) }
         var artist = ""
+        // 1.7.78/79：「《歌名》 歌手」/「歌手《歌名》」/「《歌名》」
+        bookTitle(s, realArtists)?.let { (t, a) -> s = t; artist = a }
         // 「歌手 - 歌名」/「歌名 - 歌手」
         val parts = s.split(DASH, limit = 3).map { it.trim() }.filter { it.isNotEmpty() }
-        val split = if (parts.size >= 2) parts else s.split(PLAIN_DASH, limit = 2).map { it.trim() }.filter { it.isNotEmpty() }.takeIf { it.size == 2 }
+        val split = if (artist.isNotEmpty()) null else if (parts.size >= 2) parts else s.split(PLAIN_DASH, limit = 2).map { it.trim() }.filter { it.isNotEmpty() }.takeIf { it.size == 2 }
         if (split != null && split.size >= 2) {
             val a = split[0]; val b = split.drop(1).joinToString(" - ")
             val aIs = sameArtist(a, artists); val bIs = sameArtist(b, artists)
@@ -136,15 +149,132 @@ object MusicName {
                 aIs && !bIs -> { artist = a; s = b }
                 bIs && !aIs -> { artist = b; s = a }
                 a.all { it.isDigit() } -> { if (no == 0) no = a.toInt(); s = b }
+                // 1.7.78/79：「歌名 - 甲&乙」：右边是多位歌手、左边不是 → 右边是歌手
+                !aIs && !bIs && fromFileName && split.size == 2 && multiArtist(b) && !multiArtist(a) -> { artist = b; s = a }
                 !aIs && !bIs && fromFileName && split.size == 2 -> { artist = a; s = b }
             }
             // 拆完右半边可能还有音轨号（「许飞 - 07 寂寞的门」）
             val (r2, n2) = stripTrackNo(s, tagTrack, lenient = fromFileName); if (n2 > 0) { s = r2; if (no == 0) no = n2 }
+            // 拆完还可能是「《歌名》」
+            bookTitle(s, realArtists)?.takeIf { it.second.isEmpty() }?.let { s = it.first }
         }
+        // 1.7.78/79：「歌名(歌手)」
+        if (artist.isEmpty()) tailArtist(s, realArtists)?.let { (t, a) -> s = t; artist = a }
         s = stripJunk(s).trim(' ', '-', '–', '—', '_', '.', '·', '|', '~')
             .removeSurrounding("\"").removeSurrounding("“", "”").trim()
         if (s.isEmpty()) s = normalizeWidth(orig)
         return Parsed(s, artist, no)
+    }
+
+    // ------------------------------------------------------------------ 1.7.78/79
+
+    /** 开头可以去掉的装饰符（括号、书名号、引号、#、. 不在内：「(Nice Dream)」「...Baby One More Time」是真歌名）。 */
+    private const val LEAD_DECOR = " -_~*=+|·•・—–%@^$¥/\\:;,，、"
+
+    /** 去掉开头的乱码符号、表情（「%-XMASwu」「🏝-ZzHh…」）。去完什么字母数字都不剩时原样返回。 */
+    fun stripLeadingJunk(s: String): String {
+        var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i)
+            val junk = (cp < 0x10000 && Char(cp) in LEAD_DECOR) || when (Character.getType(cp).toByte()) {
+                Character.OTHER_SYMBOL, Character.MODIFIER_SYMBOL, Character.NON_SPACING_MARK, Character.FORMAT,
+                Character.ENCLOSING_MARK, Character.PRIVATE_USE, Character.UNASSIGNED, Character.SURROGATE -> true
+                else -> false
+            }
+            if (!junk) break
+            i += Character.charCount(cp)
+        }
+        if (i == 0) return s
+        val r = s.substring(i).trim()
+        return if (r.any { it.isLetterOrDigit() }) r else s
+    }
+
+    private val HEX_ID = Regex("^[0-9a-fA-F]{16,}$")
+    private val LONG_NUM = Regex("^\\d{9,}$")
+    private val RECORDER = Regex("^(?:aud|audio|rec|record|recording|voice|sound|tmp|temp|file)[\\s_-]*\\d{6,}.*$", RegexOption.IGNORE_CASE)
+
+    /**
+     * 名字没有意义（不能当歌名、也不能拿去搜）：哈希 / UUID（16 位以上十六进制，空格、横线、下划线分隔也算）、9 位以上纯数字（时间戳 / 编号）、
+     * 录音机文件名（「AUD-20201203-WA0003」）。「0321」「2002年的第一场雪」「1999-2009」不算。
+     */
+    fun meaningless(raw: String): Boolean {
+        val t = normalizeWidth(raw).replace(EXT, "").trim()
+        val c = t.replace(Regex("[\\s_.\\-]+"), "")
+        if (c.isEmpty()) return false
+        if (HEX_ID.matches(c) && c.any { it.isDigit() } && c.any { it.isLetter() }) return true
+        if (LONG_NUM.matches(c)) return true
+        return RECORDER.matches(t)
+    }
+
+    /** 名字里有多位歌手的分隔符（vs、&、、、/ 等）。 */
+    fun multiArtist(s: String): Boolean = splitArtists(s).size >= 2 && !KEEP.containsMatchIn(s)
+
+    /** 名字尾巴是这些字的多半是版本说明，不是人名。 */
+    private val NOT_NAME_END = Regex("[版曲歌唱音调语词声段集篇部季期号首章节场剧乐舞录秀戏]$")
+    private val NOT_NAME = setOf(
+        "完整", "正式", "原版", "片段", "现场", "合唱", "独唱", "伴奏", "纯享", "抖音", "快手", "加速", "降调", "升调", "慢速", "女声", "男声",
+        "原声", "中文", "英文", "日文", "韩文", "国语", "粤语", "剪辑", "高潮", "副歌", "前奏", "无损", "高清", "试听", "未知", "群星", "新歌",
+        "热歌", "经典", "怀旧", "老歌", "重制", "修复", "混音", "翻唱", "原唱", "纯音", "钢琴", "吉他", "小提琴", "童声", "男女", "对唱", "演奏",
+    )
+    private val HAN_NAME = Regex("^\\p{IsHan}{2,4}$")
+    private val CN_NUM = Regex("^[一二三四五六七八九十上中下零〇]+$")
+
+    /** 2–4 个汉字、像人名（不是「完整」「粤语版」「上下」这种）。 */
+    private fun hanName(s: String): Boolean = HAN_NAME.matches(s) && s !in NOT_NAME && !NOT_NAME_END.containsMatchIn(s) && !CN_NUM.matches(s)
+
+    /** [s] 能不能当歌手名：已知歌手之一；或（[loose]）短、不含版本词 / 杂项词 / 括号、不是纯数字。 */
+    private fun looksArtist(s: String, known: Collection<String>, loose: Boolean): Boolean {
+        val t = s.trim()
+        if (t.isEmpty() || t.length > 40) return false
+        if (known.isNotEmpty() && sameArtist(t, known)) return true
+        if (KEEP.containsMatchIn(t) || isJunkBracket(t) || Regex("[()（）\\[\\]【】《》]").containsMatchIn(t)) return false
+        val parts = splitArtists(t)
+        if (parts.isEmpty() || parts.any { it.length > 20 || it.all { c -> c.isDigit() || !c.isLetterOrDigit() } }) return false
+        if (parts.any { MusicArtist.isUnknown(it) || MusicArtist.isVarious(it) }) return false
+        return loose || parts.all { hanName(it) }
+    }
+
+    private val BOOK_HEAD = Regex("^《([^《》]+)》\\s*(.*)$")
+    private val BOOK_TAIL = Regex("^(.+?)\\s*《([^《》]+)》$")
+
+    /** 「《歌名》 歌手」「歌手《歌名》」「《歌名》」→（歌名，歌手）；别的形状（「电视剧《xx》主题曲」）返回 null。 */
+    internal fun bookTitle(s: String, known: Collection<String>): Pair<String, String>? {
+        BOOK_HEAD.find(s)?.let { m ->
+            val title = m.groupValues[1].trim(); val rest = m.groupValues[2].trim().trim('-', '–', '—', '_', '·', '|', '~').trim()
+            if (title.isEmpty()) return null
+            if (rest.isEmpty()) return title to ""
+            if (looksArtist(rest, known, loose = true)) return title to rest
+            return null
+        }
+        BOOK_TAIL.find(s)?.let { m ->
+            val head = m.groupValues[1].trim().trim('-', '–', '—', '_', '·', '|', '~').trim(); val title = m.groupValues[2].trim()
+            if (title.isNotEmpty() && looksArtist(head, known, loose = true)) return title to head
+        }
+        return null
+    }
+
+    private val TAIL_BRACKET = Regex("^(.*\\S)\\s*[(（]([^()（）]+)[)）]$")
+
+    /** 「歌名(歌手)」→（歌名，歌手）。括号里是已知歌手；或没有可信歌手时是 2–4 字汉字人名（可多位，用 vs / & / 、 分开）。 */
+    internal fun tailArtist(s: String, known: Collection<String>): Pair<String, String>? {
+        val m = TAIL_BRACKET.find(s) ?: return null
+        val title = m.groupValues[1].trim(); val inner = m.groupValues[2].trim()
+        if (title.isEmpty() || inner.isEmpty() || !title.any { it.isLetterOrDigit() }) return null
+        // 已知歌手：括号里正好是他 → 去掉；括号里是别人（合唱 / 原唱）→ 不动
+        if (known.isNotEmpty()) return if (sameArtist(inner, known)) title to inner else null
+        return if (looksArtist(inner, emptyList(), loose = false)) title to inner else null
+    }
+
+    /**
+     * 文件夹名「歌手 - 专辑」→（歌手，专辑）；别的形状 → （"", 原名）。没有标签的歌（尤其哈希文件名）靠它知道是谁唱的。
+     * 左边是年份 / 纯数字（「2003 - 叶惠美」）时不拆。
+     */
+    fun folderHint(folderName: String): Pair<String, String> {
+        val n = normalizeWidth(folderName)
+        val m = Regex("^(.+?)\\s+[-–—]\\s+(.+)$").find(n) ?: return "" to folderName
+        val a = m.groupValues[1].trim(); val b = m.groupValues[2].trim()
+        if (a.all { it.isDigit() || !it.isLetterOrDigit() } || a.length > 30 || KEEP.containsMatchIn(a) || MusicArtist.isUnknown(a) || MusicArtist.isVarious(a)) return "" to folderName
+        return a to b
     }
 
     /** 专辑名像合集 / 翻唱集 / 文件夹物料（不是一张真正发行的专辑）：封面可以按单曲配，不会把一张别的专辑封面铺给整个文件夹。 */

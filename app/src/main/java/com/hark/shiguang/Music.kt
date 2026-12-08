@@ -54,6 +54,11 @@ data class Track(
      * 只用于显示，标签里的原值 [artist] 不动；旧版本读到会忽略。
      */
     val onlineArtist: String = "",
+    /**
+     * 1.7.78/79：用户在「手动搜索」里亲自选定的结果（"来源:id"，可选键 "pk"；旧库没有 = 空，旧版本读到会忽略）。
+     * 选过的歌：自动联网补全不再碰它，「重新刮削」重读标签时也保留用户选的封面 / 专辑 / 年份；只有「重新匹配」（用户主动要自动匹配）才清掉。
+     */
+    val picked: String = "",
 ) {
     /** 1.7.32：清洗后的歌名（去音轨号、「歌手 - 」、[FLAC] 等，见 [MusicName]）。只用于显示和联网匹配，[title] 保持原样。 */
     private val parsed: MusicName.Parsed by lazy {
@@ -70,7 +75,7 @@ data class Track(
     val displayTitle: String get() = if (MusicPrefs.cleanNames) cleanTitle else title.ifBlank { name }
     /** 联网匹配时用的歌手（标签歌手、专辑歌手、歌名里拆出的）。 */
     /** 1.7.33：用规范后的歌手（「01张杰」→「张杰」、对调后的歌手），不再拿「08素颜」去搜。 */
-    val queryArtists: List<String> get() = (nameFix.artists + listOf(MusicArtist.clean(albumArtist))).filter { it.isNotBlank() && it != MusicArtist.UNKNOWN }.distinctBy { MusicArtist.key(it) }
+    val queryArtists: List<String> get() = (nameFix.artists + listOf(MusicArtist.clean(albumArtist))).filter { it.isNotBlank() && it != MusicArtist.UNKNOWN && !MusicArtist.isVarious(it) }.distinctBy { MusicArtist.key(it) }
     /** 用户 2026-11-02 反馈：旧版本把有损的 WAV INFO（中文已变成 ??）存进了曲库。 */
     val garbled: Boolean get() = MusicTags.isGarbled(title) || MusicTags.isGarbled(artist) || MusicTags.isGarbled(album)
     /**
@@ -100,11 +105,11 @@ data class Track(
 
     fun json(): JSONObject = JSONObject().put("id", id).put("p", path).put("n", name).put("s", size).put("m", mtime).put("t", title).put("ar", artist)
         .put("al", album).put("aa", albumArtist).put("y", year).put("tn", trackNo).put("dn", discNo).put("d", durationMs).put("c", codec)
-        .put("art", artPath ?: "").put("lrc", lrcPath ?: "").put("f", folder).put("tg", tagged).put("sc", scanned).put("on", online).put("tv", tagVer).apply { if (onVer > 0) put("ov", onVer); if (onlineArtist.isNotBlank()) put("oa", onlineArtist) }
+        .put("art", artPath ?: "").put("lrc", lrcPath ?: "").put("f", folder).put("tg", tagged).put("sc", scanned).put("on", online).put("tv", tagVer).apply { if (onVer > 0) put("ov", onVer); if (onlineArtist.isNotBlank()) put("oa", onlineArtist); if (picked.isNotBlank()) put("pk", picked) }
     companion object {
         fun of(o: JSONObject) = Track(o.optString("id"), o.optString("p"), o.optString("n"), o.optLong("s"), o.optLong("m"), o.optString("t"),
             o.optString("ar"), o.optString("al"), o.optString("aa"), o.optInt("y"), o.optInt("tn"), o.optInt("dn"), o.optLong("d"), o.optString("c"),
-            o.optString("art").ifEmpty { null }, o.optString("lrc").ifEmpty { null }, o.optString("f"), o.optBoolean("tg"), o.optBoolean("sc"), o.optBoolean("on"), o.optInt("tv"), o.optInt("ov"), o.optString("oa"))
+            o.optString("art").ifEmpty { null }, o.optString("lrc").ifEmpty { null }, o.optString("f"), o.optBoolean("tg"), o.optBoolean("sc"), o.optBoolean("on"), o.optInt("tv"), o.optInt("ov"), o.optString("oa"), o.optString("pk"))
     }
 }
 
@@ -431,7 +436,7 @@ class MusicLib(val sourceKey: String) {
                     val o = old[e.path]
                     val lrc = sidecarLrc(e, folders[folder].orEmpty())
                     if (o != null && Music.keepCached(o, e.size, e.mtime, rescrape)) o.copy(lrcPath = lrc ?: o.lrcPath, folder = folder)
-                    else guess(e, folder).copy(lrcPath = lrc)
+                    else Music.keepPick(o, guess(e, folder).copy(lrcPath = lrc))
                 }.distinctBy { it.id }.sortedWith(compareBy({ it.folder }, { it.discNo }, { it.trackNo }, { it.name }))
                 val diff = Music.diffOf(old.values, fresh)
                 val listChanged = fresh != tracks.toList()
@@ -626,7 +631,9 @@ class MusicLib(val sourceKey: String) {
         val discM = Regex("^(?:cd|disc|disk)\\s*(\\d+)$", RegexOption.IGNORE_CASE).find(fName.trim())
         val albumName = if (discM != null) { disc = discM.groupValues[1].toInt(); folder.trimEnd('/').substringBeforeLast('/').substringAfterLast('/') } else fName
         val dirIsRoot = dirs.any { it.path.trimEnd('/') == folder.trimEnd('/') }
-        return Track(idOf(e.path), e.path, e.name, e.size, e.mtime, title, artist, if (dirIsRoot) "" else albumName.removePrefix("fm:"),
+        // 1.7.78/79：文件名里没有歌手时，「歌手 - 专辑」形状的文件夹名给出歌手（哈希文件名、只有歌名的文件）；标签里有歌手时以标签为准
+        val (dirArtist, dirAlbum) = if (dirIsRoot) "" to "" else MusicName.folderHint(albumName.removePrefix("fm:"))
+        return Track(idOf(e.path), e.path, e.name, e.size, e.mtime, title, artist.ifBlank { dirArtist }, if (dirIsRoot) "" else dirAlbum.removePrefix("fm:"),
             trackNo = no, discNo = disc, folder = folder, codec = NameParser.ext(e.name))
     }
 
@@ -671,10 +678,11 @@ class MusicLib(val sourceKey: String) {
         else if (t0.ext == "wav") Diag.log("MUSIC", "wav without usable tags (missing or garbled ??), using the file name")
         t = t.copy(
             title = tags.title.ifBlank { t.title }, artist = tags.artist.ifBlank { t.artist }, album = tags.album.ifBlank { t.album },
-            albumArtist = tags.albumArtist, year = tags.year, trackNo = if (tags.track > 0) tags.track else t.trackNo,
+            albumArtist = tags.albumArtist, year = if (tags.year > 0) tags.year else t.year, trackNo = if (tags.track > 0) tags.track else t.trackNo,
             discNo = if (tags.disc > 0) tags.disc else t.discNo, durationMs = tags.durationMs, codec = tags.codec.ifBlank { t.codec },
         )
-        tags.picture?.takeIf { it.size > 200 }?.let { saveArt(it) }?.let { t = t.copy(artPath = it) }
+        // 1.7.78/79：用户手动选过封面的（[Track.picked]）保留用户的选择
+        if (t0.picked.isBlank() || t0.artPath == null) tags.picture?.takeIf { it.size > 200 }?.let { saveArt(it) }?.let { t = t.copy(artPath = it) }
         if (t.artPath == null) {
             val c = covers.getOrPut(t.folder) { folderCover(siblings) ?: "" }
             if (c.isNotEmpty()) t = t.copy(artPath = c)
@@ -753,7 +761,7 @@ class MusicLib(val sourceKey: String) {
         dropOnlineLyrics(t.id)
         File(lyricsDir, "${t.id}.lrc").delete()   // 内嵌 / 同目录歌词下面重读时会再写回来
         val siblings = suspendRunCatching { fs.list(t.folder) }.getOrDefault(emptyList()).filter { !it.isDir }
-        var n = readTags(t.copy(artPath = null, online = false, onVer = 0), siblings, HashMap())
+        var n = readTags(t.copy(artPath = null, online = false, onVer = 0, picked = ""), siblings, HashMap())
         if (MusicPrefs.online) {
             val tr = StringBuilder()
             try { n = MusicOnline.complete(this@MusicLib, n, HashMap(), trace = tr).copy(online = true, onVer = Music.ONLINE_VER) }
@@ -767,7 +775,7 @@ class MusicLib(val sourceKey: String) {
     /** 1.7.32 歌曲菜单「手动搜索」：用户选定的结果——封面换成它的，歌词存为联网歌词（内嵌 / 同目录歌词仍优先）。 */
     suspend fun applyPick(t: Track, c: MusicMatch.Cand): Track = withContext(Dispatchers.IO) {
         val (n0, l) = MusicOnline.applyPick(this@MusicLib, t, c)
-        val n = n0.copy(online = true, onVer = Music.ONLINE_VER)
+        val n = n0.copy(online = true, onVer = Music.ONLINE_VER, picked = "${c.source}:${c.id}")
         dropOnlineLyrics(t.id)
         if (l != null && l.text.isNotBlank()) File(lyricsDir, "${t.id}.net.lrc").writeText(l.text) else File(lyricsDir, "${t.id}.none").writeText(NONE_V)
         replaceTrack(n)
@@ -858,6 +866,14 @@ object Music {
         return ScanDiff(added, byPath.keys.count { it !in freshPaths }, modified)
     }
 
+    /**
+     * 1.7.78/79：「重新刮削」按文件名重建这首歌时，保留用户在「手动搜索」里选定的结果（封面、专辑、年份、选择记号）。
+     * 文件换了（大小不同）就不保留。纯函数（单测）。
+     */
+    fun keepPick(old: Track?, fresh: Track): Track =
+        if (old == null || old.picked.isBlank() || old.size != fresh.size) fresh
+        else fresh.copy(picked = old.picked, artPath = old.artPath ?: fresh.artPath, album = old.album.ifBlank { fresh.album }, year = if (old.year > 0) old.year else fresh.year)
+
     /** 有缓存、自动（非手动、非重新刮削）的刷新在后台安静做，没变化时界面不出现「正在扫描」。 */
     fun silentRefresh(quiet: Boolean, manual: Boolean, rescrape: Boolean, hasCache: Boolean): Boolean = quiet && !manual && !rescrape && hasCache
 
@@ -877,8 +893,9 @@ object Music {
      * 联网匹配规则版本。2 = 1.7.32 歌名先清洗、加 QQ 音乐、翻唱封面规则；3 = 1.7.33 歌手名也先规范（「01张杰」按「张杰」搜、
      * 「08素颜 / 许嵩」对调后按「素颜 / 许嵩」搜），「未知艺术家」高分匹配时记下联网歌手。
      * 4 = 1.7.43：网易云 / QQ 音乐返回错误码（反爬、限流）时以前被当成「查过、没有结果」记下、之后不再查——升级后没有封面的歌再查一次。
+     * 5 = 1.7.78/79：歌名解析认「《歌名》 歌手」「歌名(歌手)」「甲vs乙」、去开头乱码，「群星」不再当歌手去对——升级后没有封面的歌再查一次。
      */
-    const val ONLINE_VER = 4
+    const val ONLINE_VER = 5
 
     /** 每次扫描最多写多少行逐首的 [MUSIC] 联网日志（曲库很大时不把诊断日志撑爆）。 */
     const val ONLINE_LOG_CAP = 300
@@ -901,12 +918,36 @@ object Music {
      * 或者（1.7.33）旧规则查过、歌手还是「未知」的（只再查一次，onVer 记下后不再重复）。
      */
     fun needsOnline(t: Track, manual: Boolean = false): Boolean {
+        // 1.7.78/79：用户手动选过结果的不再自动补全（用户的选择优先）
+        if (t.picked.isNotBlank()) return false
         val missing = !t.tagged || t.artPath == null || t.album.isBlank()
         if (!t.online) return missing
         // 1.7.43：手动刷新时，查过但还是没有封面的歌再查一次（以前查过一次就永远跳过，下拉刷新什么都不做）
         if (manual && t.artPath == null) return true
         if (t.onVer >= ONLINE_VER) return false
         return t.artPath == null || (t.onlineArtist.isBlank() && MusicArtist.isUnknown(t.artist) && MusicArtist.isUnknown(t.albumArtist) && t.parsedArtist.isBlank())
+    }
+
+    /**
+     * 1.7.78/79：歌曲列表的格式标（用户 2026-12-08：有的行有 FLAC / WAV、有的行什么都没有）。以前只给无损 / DSD / WMA 标，
+     * MP3、AAC、OGG 等有损格式不标，看起来像「没刮到」。现在每首都标：先看文件头读出的编码（[Track.codec]，扩展名写错时以它为准），
+     * 认不出再看扩展名。纯函数（单测）。
+     */
+    fun formatBadge(ext: String, codec: String): String? {
+        val c = codec.trim().lowercase()
+        val byCodec = when (c) {
+            "flac" -> "FLAC"; "alac" -> "ALAC"; "wav" -> "WAV"; "aiff" -> "AIFF"; "dsd" -> "DSD"; "ape" -> "APE"; "wavpack" -> "WV"
+            "wma" -> "WMA"; "mp3" -> "MP3"; "aac" -> "AAC"; "opus" -> "OPUS"; "vorbis", "ogg" -> "OGG"; "ac3" -> "AC3"; "m4a" -> "M4A"
+            else -> null
+        }
+        if (byCodec != null) return byCodec
+        return when (val e = ext.trim().lowercase()) {
+            "flac" -> "FLAC"; "ape" -> "APE"; "wv" -> "WV"; "wav" -> "WAV"; "aiff", "aif", "aifc" -> "AIFF"; "alac" -> "ALAC"
+            "dsf", "dff" -> "DSD"; "wma" -> "WMA"; "mp3" -> "MP3"; "aac" -> "AAC"; "m4a", "m4b" -> "M4A"
+            "ogg", "oga" -> "OGG"; "opus" -> "OPUS"
+            "" -> null
+            else -> e.uppercase().take(5)
+        }
     }
 
     const val TAG_VER = 3   // 3 = 1.7.16：读不到文件时不再记为已读；旧库里「没标签也没封面」的重读一次
@@ -925,7 +966,7 @@ object Music {
     /** 全面审查 B5：移除来源时丢掉内存里的库（磁盘文件由调用方删）。 */
     fun forget(key: String) { synchronized(libs) { libs.remove(key) } }
 
-    private val SPLIT = Regex("\\s*(?:/|;|；|、|&|＆|,|，| feat\\.? | ft\\. | x )\\s*", RegexOption.IGNORE_CASE)
+    private val SPLIT = Regex("\\s*(?:/|;|；|、|&|＆|,|，| feat\\.? | ft\\. | x |\\s+vs\\.?\\s+|(?<=\\p{IsHan})\\s*vs\\.?\\s*(?=\\p{IsHan}))\\s*", RegexOption.IGNORE_CASE)
     fun splitArtists(s: String): List<String> = if (s.isBlank()) listOf("未知歌手") else s.split(SPLIT).map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(s.trim()) }
 
     fun fmt(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }

@@ -41,8 +41,11 @@ object MusicTags {
     fun read(src: Src, ext: String): Tags {
         val t = Tags()
         val head = src.at(0, 256 * 1024) ?: return t
+        // 1.7.78/79：按文件头认格式（扩展名写错的：.mp3 其实是 FLAC、.wav 其实是 MP3），认不出再按扩展名
+        val kind = sniff(head) ?: ext
+        if (kind != ext && sniffFamily(kind) != sniffFamily(ext)) Diag.log("MUSIC", "tag: .$ext file is really $kind (by header)")
         runCatching {
-            when (ext) {
+            when (kind) {
                 "flac" -> flac(src, head, t)
                 "ogg", "oga", "opus" -> ogg(src, head, t)
                 "m4a", "mp4", "aac", "alac", "m4b" -> if (isMp4(head)) mp4(src, head, t) else mp3(src, head, t)
@@ -57,9 +60,33 @@ object MusicTags {
             }
         }.onFailure { Diag.log("MUSIC", "tag $ext: ${it.javaClass.simpleName} ${it.message}") }
         // APEv2 / ID3v1 live at the end of the file (ape, wv, mpc and some mp3)
-        if (!t.hasAny || ext in setOf("ape", "wv", "mpc") || t.picture == null && ext == "mp3") runCatching { tail(src, t) }
-        if (t.codec.isEmpty()) t.codec = ext
+        if (!t.hasAny || kind in setOf("ape", "wv", "mpc") || t.picture == null && kind == "mp3") runCatching { tail(src, t) }
+        if (t.codec.isEmpty()) t.codec = if (kind != ext) sniffFamily(kind) else ext
         return t
+    }
+
+    /** 1.7.78/79：文件头魔数 → 格式（和 [read] 的分支同名）；认不出（含 ID3 开头的 MP3）= null。纯函数（单测）。 */
+    fun sniff(h: ByteArray): String? {
+        fun at(i: Int, s: String) = h.size >= i + s.length && (s.indices).all { h[i + it] == s[it].code.toByte() }
+        return when {
+            at(0, "fLaC") -> "flac"
+            at(0, "RIFF") && at(8, "WAVE") -> "wav"
+            at(0, "OggS") -> "ogg"
+            at(4, "ftyp") -> "m4a"
+            at(0, "MAC ") -> "ape"
+            at(0, "wvpk") -> "wv"
+            at(0, "FORM") && (at(8, "AIFF") || at(8, "AIFC")) -> "aiff"
+            at(0, "DSD ") -> "dsf"
+            at(0, "FRM8") -> "dff"
+            h.size >= 4 && (h[0].toInt() and 0xff) == 0x30 && (h[1].toInt() and 0xff) == 0x26 && (h[2].toInt() and 0xff) == 0xB2 && (h[3].toInt() and 0xff) == 0x75 -> "wma"
+            else -> null
+        }
+    }
+
+    /** 同一种格式的不同扩展名归一（m4b → m4a、aif → aiff、opus → ogg），只用于比较和兜底编码名。 */
+    internal fun sniffFamily(k: String): String = when (k) {
+        "m4a", "m4b", "mp4", "aac", "alac" -> "m4a"; "aif", "aifc", "aiff" -> "aiff"; "ogg", "oga", "opus" -> "ogg"
+        "dsf", "dff" -> "dsd"; "wma", "asf" -> "wma"; "wv" -> "wavpack"; else -> k
     }
 
     // ------------------------------------------------------------------ helpers

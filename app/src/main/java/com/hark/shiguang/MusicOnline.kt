@@ -212,17 +212,22 @@ object MusicOnline {
         val cached = albumArt[t.albumKey]
         if (t.tagged && t.album.isNotBlank() && t.artPath == null && cached != null && t.artist.isNotBlank()) { trace?.append(" 同专辑已配封面，直接共用"); return n.copy(artPath = cached.ifEmpty { null }) }
         val q = queryOf(t)
-        val cands = candidates(q, forLyrics = false, trace)
+        // 1.7.78/79：哈希 / UUID / 长数字这类无意义的歌名不拿去搜（只会错配）；有歌手时下面仍可用歌手照片作封面
+        val skip = MusicName.meaningless(q.title)
+        if (skip) trace?.append(" 歌名「${q.title.take(24)}」像哈希 / 编号，不联网搜歌")
+        val cands = if (skip) emptyList() else candidates(q, forLyrics = false, trace)
         val hit = MusicMatch.bestForMeta(q, cands)
-        if (hit == null) trace?.append(" → 未命中" + (cands.mapNotNull { MusicMatch.score(q, it) }.maxByOrNull { it.score }
-            ?.let { "（最接近：${it.cand.source}「${it.cand.title}」${it.cand.artists.joinToString("/")}，分 ${"%.2f".format(it.score)}，歌手${if (it.artistMatch) "对上" else "没对上"}）" } ?: "（没有歌名对得上的候选）"))
+        if (hit == null) { if (!skip) trace?.append(" → 未命中" + (cands.mapNotNull { MusicMatch.score(q, it) }.maxByOrNull { it.score }
+            ?.let { "（最接近：${it.cand.source}「${it.cand.title}」${it.cand.artists.joinToString("/")}，分 ${"%.2f".format(it.score)}，歌手${if (it.artistMatch) "对上" else "没对上"}）" } ?: "（没有歌名对得上的候选）")) }
         else trace?.append(" → 命中 ${hit.cand.source}「${hit.cand.title}」${hit.cand.artists.joinToString("/")}，分 ${"%.2f".format(hit.score)}，封面 ${MusicMatch.coverUse(q, hit)}")
         if (hit != null) {
             val c = hit.cand
             if (n.artist.isBlank() && n.parsedArtist.isBlank()) n = n.copy(artist = c.artists.joinToString("/"))
             // 1.7.33：标签里是「未知艺术家 / (未知Artist)」这类占位：高分匹配（不知道歌手时要求歌名完全一致、时长差 ≤2 秒）的歌手记到
             // onlineArtist，只用于显示，标签原值不动
-            else if (MusicArtist.isUnknown(n.artist) && MusicArtist.isUnknown(n.albumArtist) && n.parsedArtist.isBlank() && c.artists.isNotEmpty())
+            // 1.7.78/79：「闽南群星 / Various Artists」同样只是占位
+            else if ((MusicArtist.isUnknown(n.artist) || MusicArtist.isVarious(n.artist)) && (MusicArtist.isUnknown(n.albumArtist) || MusicArtist.isVarious(n.albumArtist)) &&
+                n.parsedArtist.isBlank() && c.artists.isNotEmpty())
                 n = n.copy(onlineArtist = c.artists.joinToString("/"))
             if (n.album.isBlank() && c.album.isNotBlank()) n = n.copy(album = c.album)
             if (n.year == 0 && c.year in 1900..2100) n = n.copy(year = c.year)
@@ -260,7 +265,7 @@ object MusicOnline {
     /** [t] 的联网歌词：网易云 / QQ 音乐里最合适的版本，再 LRCLIB。查无 = null；全部网络出错时抛 IOException。 */
     fun lyrics(t: Track): Lyrics? {
         val q = queryOf(t)
-        if (q.title.isBlank()) return null
+        if (q.title.isBlank() || MusicName.meaningless(q.title)) return null
         var err: IOException? = null; var answered = false
         try {
             val cands = candidates(q, forLyrics = true); answered = true
