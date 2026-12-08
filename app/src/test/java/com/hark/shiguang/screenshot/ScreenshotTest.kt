@@ -7,6 +7,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.os.Build
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -19,11 +20,18 @@ import com.hark.shiguang.Music
 import com.hark.shiguang.NasAccounts
 import com.hark.shiguang.Nav
 import com.hark.shiguang.Route
+import com.hark.shiguang.SearchHistory
 import com.hark.shiguang.Store
 import com.hark.shiguang.Track
 import com.hark.shiguang.data.DayCount
 import com.hark.shiguang.data.Photo
 import com.hark.shiguang.ui.AdvancedSettingsScreen
+import com.hark.shiguang.ui.BackupScreen
+import com.hark.shiguang.ui.MusicListScreen
+import com.hark.shiguang.ui.MusicUi
+import com.hark.shiguang.ui.SearchScreen
+import com.hark.shiguang.ui.SearchState
+import com.hark.shiguang.ui.ViewerScreen
 import com.hark.shiguang.ui.ConfirmDialog
 import com.hark.shiguang.ui.GlassOptics
 import com.hark.shiguang.ui.HomeScreen
@@ -44,6 +52,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.Duration
 
 /**
  * 1.7.78 界面截图检查（没有真机时看界面有没有错位、空白、文字看不清、崩溃）。
@@ -76,7 +85,32 @@ class ScreenshotTest {
         fakeAccount(); home(photos = emptyList(), error = "java.net.ConnectException: Failed to connect to /192.168.1.8:5666")
     }) { HomeScreen() }
 
-    @Test fun music_songs() = shoot("music_songs", expect = "14 首", prepare = { fakeAccount(); fakeMusic(); home(photos = emptyList(), tab = 6) }) { HomeScreen() }
+    @Test fun music_songs() = shoot("music_songs", expect = "14 首", prepare = { fakeAccount(); fakeMusic(); MusicUi.sub = 0; home(photos = emptyList(), tab = 6) }) { HomeScreen() }
+
+    // 1.7.81 新增页面：专辑网格、歌手页、照片搜索（空 / 有结果）、大图、手机备份
+    @Test fun music_albums() = shoot("music_albums", expect = "张专辑", prepare = { fakeAccount(); fakeMusic(); MusicUi.sub = 1; home(photos = emptyList(), tab = 6) }) {
+        HomeScreen()
+    }
+
+    @Test fun music_artist() = shoot("music_artist", expect = "2 首", prepare = {
+        fakeAccount(); fakeMusic(); home(photos = emptyList()); Nav.push(Route.MusicList("artist", "周杰伦", "周杰伦"))
+    }) { MusicListScreen(Route.MusicList("artist", "周杰伦", "周杰伦")) }
+
+    @Test fun search_empty() = shoot("search_empty", expect = "试试这样搜", prepare = {
+        fakeAccount(); home(photos = emptyList()); SearchState.reset(); SearchState.query = ""
+        SearchHistory.clear(); SearchHistory.add("去年的海边"); SearchHistory.add("猫"); Nav.push(Route.Search)
+    }) { SearchScreen() }
+
+    @Test fun search_results() = shoot("search_results", expect = "找到 12 项", prepare = {
+        fakeAccount(); home(photos = emptyList()); SearchState.reset(); SearchState.query = "海边的日落"; SearchState.results = fakePhotos().take(12); Nav.push(Route.Search)
+    }) { SearchScreen() }
+
+    @Test fun viewer() {
+        val photos = fakePhotos()
+        shoot("viewer", expect = "1 / ${photos.size}", prepare = { fakeAccount(); home(photos = photos); Nav.push(Route.Viewer(photos, 0)) }) { ViewerScreen(photos, 0, false, false) }
+    }
+
+    @Test fun backup() = shoot("backup", expect = "手机相册备份", prepare = { fakeAccount(); home(photos = emptyList()); Nav.push(Route.Backup) }) { BackupScreen() }
 
     @Test fun settings() = shoot("settings", expect = "家里的飞牛", prepare = { fakeAccount(); home(photos = emptyList(), tab = 4) }) { HomeScreen() }
 
@@ -119,12 +153,19 @@ class ScreenshotTest {
 
     /** 让组合、副作用、Coil 读图（IO 线程）和入场动画都走完。 */
     private fun settle() {
-        // 每个页面的第一个变体 Coil 要从磁盘解码缩略图（IO 线程，真实时间），等久一点，否则浅色图里格子是空的
+        // 每个页面的第一个变体 Coil 要从磁盘解码缩略图（IO 线程，真实时间），等久一点。
+        // 1.7.81：还要推进 Robolectric 的系统时钟（PAUSED looper 下 SystemClock 不随真实时间走）。Coil 的淡入（CrossfadePainter）
+        // 按 SystemClock.uptimeMillis 算进度，时钟不动就永远停在第 0 帧 = 透明：所以每页第一个变体只有第一格出图，
+        // 后面的变体走内存缓存（不淡入）才正常。只推 compose.mainClock 推不动它。
+        val main = shadowOf(Looper.getMainLooper())
         repeat(16) {
+            main.idleFor(Duration.ofMillis(250))
             compose.mainClock.advanceTimeBy(250)
             compose.waitForIdle()
             Thread.sleep(250)
         }
+        main.idleFor(Duration.ofMillis(500))
+        compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
     }
 
