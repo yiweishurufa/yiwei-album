@@ -192,6 +192,9 @@ fun Segmented(items: List<String>, sel: Int, onPick: (Int) -> Unit) {
     val x by androidx.compose.animation.core.animateFloatAsState(sel.toFloat(), Motion.lensSlide(), label = "segX")
     val bubble = C.Accent.copy(alpha = if (C.P.dark) 0.26f else 0.16f)
     val rimTop = Color.White.copy(alpha = if (C.P.dark) 0.34f else 0.9f)
+    // 1.7.80（截图测试 130% 字体发现）：大字号下 4 项等宽 + 每项左右 18dp 超出屏宽，音乐页「文件夹」被截成「文件…」；
+    // 系统字体放大时每项左右边距收到 10dp（默认字号外观不变）
+    val hp = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) 10.dp else 18.dp
     Row(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
         .glass(CircleShape, null, tint = C.Surface, shadow = 6.dp, highlight = 0.8f).clip(CircleShape).padding(4.dp)
         .drawBehind {
@@ -213,7 +216,7 @@ fun Segmented(items: List<String>, sel: Int, onPick: (Int) -> Unit) {
             val on = i == sel
             val fg by androidx.compose.animation.animateColorAsState(if (on) C.Accent else C.Sub, Motion.state(), label = "segFg")
             Box(Modifier.weight(1f).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Tab) { if (!on) Haptics.tick(view); onPick(i) }
-                .semantics { selected = on }.heightIn(min = 36.dp).padding(horizontal = 18.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+                .semantics { selected = on }.heightIn(min = 36.dp).padding(horizontal = hp, vertical = 7.dp), contentAlignment = Alignment.Center) {
                 // 1.7.33：放不下时显示省略号（以前会在空格处折行，第二行被裁掉，「歌曲 123」只剩「歌曲」且偏左）
                 Text(t, color = fg, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
                     softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

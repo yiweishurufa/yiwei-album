@@ -119,10 +119,11 @@ class ScreenshotTest {
 
     /** 让组合、副作用、Coil 读图（IO 线程）和入场动画都走完。 */
     private fun settle() {
-        repeat(8) {
-            compose.mainClock.advanceTimeBy(400)
+        // 每个页面的第一个变体 Coil 要从磁盘解码缩略图（IO 线程，真实时间），等久一点，否则浅色图里格子是空的
+        repeat(16) {
+            compose.mainClock.advanceTimeBy(250)
             compose.waitForIdle()
-            Thread.sleep(120)
+            Thread.sleep(250)
         }
         compose.waitForIdle()
     }
