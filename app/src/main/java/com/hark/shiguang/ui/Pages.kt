@@ -730,7 +730,8 @@ fun CloudBrowseScreen(r: Route.CloudBrowse) {
         val d = dirs
         when {
             d == null -> Loading()
-            err != null && d.isEmpty() && photos.isEmpty() -> ErrorState(err, onRetry = { scope.launch { load() } })
+            // 1.7.81：重试时先回到加载态（以前 err 一清空就闪成「空文件夹」，看不出在重试）
+            err != null && d.isEmpty() && photos.isEmpty() -> ErrorState(err, onRetry = { dirs = null; scope.launch { load() } })
             d.isEmpty() && photos.isEmpty() && others.isEmpty() -> StateMessage(KI.folder(), "空文件夹", "")
             else -> LazyVerticalGrid(GridCells.Adaptive(92.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(2.dp, 0.dp, 2.dp, 120.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

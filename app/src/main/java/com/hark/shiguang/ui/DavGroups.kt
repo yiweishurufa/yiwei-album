@@ -116,9 +116,18 @@ private fun DavGroupsBody(r: Route.DavGroups, overrides: MutableMap<String, Bool
     fun setDel(key: String, v: Boolean) { del[key] = v; overrides[key] = v }
     val v = lib.metaVersion
     LaunchedEffect(r) { lib.ensure() }
-    LaunchedEffect(r, v, lib.photos.size) {
+    // 1.7.81：分组计算失败（第一次进来、还没有缓存）时以前直接 return，页面一直转圈；现在显示失败页 + 重试
+    var failed by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(r, v, lib.photos.size, retry) {
         if (ready) kotlinx.coroutines.delay(1500)
-        val g = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { suspendRunCatching { compute() }.getOrNull() } ?: return@LaunchedEffect
+        val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { suspendRunCatching { compute() } }
+        val g = res.getOrElse { e ->
+            com.hark.shiguang.Diag.log("FAIL", "dav groups ${r.kind}: ${e.javaClass.simpleName} ${e.message}")
+            if (!ready) failed = e.message ?: e.javaClass.simpleName
+            return@LaunchedEffect
+        }
+        failed = null
         val keepSel = del.toMap()
         groups.clear(); groups.addAll(g)
         DavGroupsCache.map[cacheKey] = g
@@ -130,7 +139,10 @@ private fun DavGroupsBody(r: Route.DavGroups, overrides: MutableMap<String, Bool
     val imgs = lib.imagesCount()
     val analyzedN = remember(v, lib.photos.size) { runCatching { lib.meta.values.count { it.done } }.getOrDefault(0) }
     val pending = imgs > 0 && analyzedN < imgs
-    if (!ready) { Page(r.title, "") { Column(Modifier.fillMaxSize()) { header(); Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { AppSpinner(color = C.Accent) } } }; return }
+    if (!ready) { Page(r.title, "") { Column(Modifier.fillMaxSize()) { header(); Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val f = failed
+        if (f != null) ErrorState(f, onRetry = { failed = null; retry++ }) else AppSpinner(color = C.Accent)
+    } } }; return }
     var confirmAll by remember { mutableStateOf(false) }
     // 用户 2026-11-01：单组「删除 N 张」以前点了直接删，现在也先确认
     var confirmGroup by remember { mutableStateOf<Pair<List<Photo>, List<Photo>>?>(null) }
