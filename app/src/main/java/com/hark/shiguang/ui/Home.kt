@@ -1,5 +1,6 @@
 package com.hark.shiguang.ui
 
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -163,13 +164,31 @@ internal fun PhotoModeSwitch() {
     }
 }
 
+/** 1.7.81 首页连接检测的节奏（纯函数，NetCheckTest）。 */
+internal object NetCheck {
+    /** 可见时每隔这么久测一次延迟。 */
+    const val PING_MS = 60_000L
+    /** 回到前台时，距上次选内外网超过这么久才重新选（来回切 App 不反复探测）。 */
+    const val REPICK_MS = 60_000L
+    fun shouldRepick(lastPickMs: Long, nowMs: Long): Boolean = lastPickMs <= 0L || nowMs - lastPickMs >= REPICK_MS
+}
+
 @Composable
 fun HomeScreen() {
     // NAS connection: pick 内网/外网 and keep measuring latency while a 飞牛 source is shown
-    LaunchedEffect(HomeState.source, NasAccounts.currentId) {
+    // 1.7.81：只在 App 可见时测（repeatOnLifecycle STARTED）。以前切到后台后这个循环还在跑（后台听歌时进程常驻几个小时，
+    // 每分钟连一次 NAS，白耗电和流量）；回到前台距上次选线路超过 1 分钟就重新选一次（出门 / 回家换了网络，不用等下一次失败）。
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(HomeState.source, NasAccounts.currentId, lifecycle) {
         if (HomeState.source != "fn" || NasAccounts.current == null) return@LaunchedEffect
-        suspendRunCatching { Endpoint.autoSelect() }
-        while (true) { delay(60_000); suspendRunCatching { Endpoint.ping() } }
+        var lastPick = 0L
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            if (NetCheck.shouldRepick(lastPick, android.os.SystemClock.elapsedRealtime())) {
+                suspendRunCatching { Endpoint.autoSelect() }
+                lastPick = android.os.SystemClock.elapsedRealtime()
+            }
+            while (true) { delay(NetCheck.PING_MS); suspendRunCatching { Endpoint.ping() } }
+        }
     }
     LaunchedEffect(HomeState.switching) { if (HomeState.switching) { delay(550); HomeState.switching = false } }
     val wide = isWide()
