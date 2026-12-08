@@ -627,6 +627,22 @@ internal fun cornerOf(o: Outline, size: Size): Float = when (o) {
     else -> kotlin.math.min(size.width, size.height) / 2f
 }
 
+/**
+ * 1.7.77：「设置 → 高级 → 玻璃折射与跟手高光」（API 33+ 才显示）。个别手机的 AGSL 着色器不报错但画面发花 / 变黑时，
+ * 用户可以自己关掉，回到 Android 12 的外观（真模糊 + 静态高光边）；按压膨胀等形变动效不受影响。默认开，存 ui.glassOptics。
+ * 是 Compose 状态：切换后所有玻璃下一帧重画，不用重启。
+ */
+object GlassOptics {
+    var enabled by mutableStateOf(runCatching { com.hark.shiguang.Store.getStr("ui.glassOptics", "1") != "0" }.getOrDefault(true))
+        private set
+    fun set(on: Boolean) { enabled = on; com.hark.shiguang.Store.putStr("ui.glassOptics", if (on) "1" else "0") }
+    /** 这台手机能用：API 33+ 且着色器没出过错。 */
+    val supported: Boolean get() = Build.VERSION.SDK_INT >= 33 && !LensBroken.value
+}
+
+/** LensImpl 是 @RequiresApi(33) 的私有对象，设置页要读「是否出过错」就放这里（[LensImpl] 失败时写）。 */
+internal object LensBroken { @Volatile var value = false }
+
 @RequiresApi(33)
 private object LensImpl {
     private const val SDF = """
@@ -730,13 +746,13 @@ half4 main(float2 xy) {
 
     private fun fail(t: Throwable) {
         if (broken) return
-        broken = true
+        broken = true; LensBroken.value = true
         runCatching { com.hark.shiguang.Diag.log("GLASS", "AGSL 光学关闭：${t.javaClass.simpleName}: ${t.message}") }
     }
 
     /** 折射 RenderEffect；失败返回 null（调用方照旧只用颜色 + 模糊）。 */
     fun effect(holder: GlassHolder, o: LensOptics): RenderEffect? {
-        if (broken) return null
+        if (broken || !GlassOptics.enabled) return null
         val cached = holder.lensFx as? RenderEffect
         if (cached != null && holder.lensKey == o) return cached
         return try { buildEffect(holder, o) } catch (t: Throwable) { fail(t); null }
@@ -762,7 +778,7 @@ half4 main(float2 xy) {
      * 主光从左上（−0.42, −0.91），按下时向手指方向偏 40%。返回 false = 着色器不可用，调用方画旧的高光边。
      */
     fun drawLight(scope: DrawScope, corner: Float, dp1: Float, rim: Float, light: LightNow?, fadeY: Float): Boolean {
-        if (broken) return false
+        if (broken || !GlassOptics.enabled) return false
         val w = scope.size.width; val h = scope.size.height
         if (w <= 0f || h <= 0f) return true
         val strength = light?.strength ?: 0f

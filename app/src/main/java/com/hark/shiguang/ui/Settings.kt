@@ -585,6 +585,15 @@ fun AdvancedSettingsScreen() {
                         davRecycle = it; DavRecycle.enabled = it
                     }
                 }
+                // 1.7.77：液态玻璃光学的退路（只在 Android 13+ 显示；着色器出过错时说明已自动关闭）
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    Div()
+                    val ok = GlassOptics.supported
+                    ToggleRow(LI.layers(), "玻璃折射与跟手高光", if (!ok) "这台手机上出过错，已自动关闭" else null, ok && GlassOptics.enabled, enabled = ok,
+                        info = "玻璃按钮和底栏边缘的折射、彩边和手指处的高光。如果玻璃看起来发花、变黑或滑动卡顿，可以关掉，回到普通毛玻璃；按压时的弹性动效不受影响。") {
+                        GlassOptics.set(it)
+                    }
+                }
             }
             Text("一维相册是第三方应用，与飞牛官方无关", color = C.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
