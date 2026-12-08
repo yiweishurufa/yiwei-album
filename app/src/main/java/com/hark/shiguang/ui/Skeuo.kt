@@ -57,6 +57,9 @@ import androidx.compose.ui.unit.dp
 object Skeuo {
     private val dark: Boolean get() = C.P.dark
 
+    /** 1.7.81：开关关着时轨道的描边色（[SkeuoToggle]）：次要装饰色 faint，和卡片底 ≥ 3:1（SkeuoContrastTest 检查）。 */
+    fun toggleOutline(p: Palette): Color = p.faint
+
     /** 环境阴影（大而淡）与主光阴影（近而实），中性黑。 */
     val ambient: Color get() = if (dark) Color(0x66000000) else Color(0x1A000000)
     val spot: Color get() = if (dark) Color(0x99000000) else Color(0x2E000000)
@@ -193,9 +196,16 @@ fun SkeuoToggle(on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     val crossing = t > 0.02f && t < 0.98f
     val clear by animateFloatAsState(if (pressed || crossing) 1f else 0f, Motion.lensPress(), label = "knobClear")
     val track = lerp(C.Surface2, C.Accent, t)
+    // 1.7.81：关着时轨道（Surface2）和卡片几乎同色（浅色 1.2:1、深色 1.0:1，截图里只看得见一颗钮），看不出这是个开关、也看不出开没开。
+    // 关着时加一圈 1.5dp 描边（Faint，和卡片 ≥ 3:1，WCAG 1.4.11 非文字对比度），打开过程中随轨道变强调色淡出。
+    val outline = Skeuo.toggleOutline(C.P)
     Box(Modifier.alpha(if (enabled) 1f else 0.5f).size(50.dp, 30.dp)
         .toggleable(on, interaction, null, enabled, Role.Switch) { onChange(it) }
-        .skeuoInset(CircleShape, track).padding(3.dp)) {
+        .skeuoInset(CircleShape, track)
+        .drawBehind { if (t < 0.99f) drawRoundRect(outline.copy(alpha = outline.alpha * (1f - t)), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f),
+            topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()), size = Size(size.width - 1.5.dp.toPx(), size.height - 1.5.dp.toPx()),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx())) }
+        .padding(3.dp)) {
         val knob = if (dark) Color(0xFFE9E8E4) else Color(0xFFFFFFFF)
         Box(Modifier.offset(x = 20.dp * t).size(24.dp)
             .graphicsLayer { if (!Motion.reduced) { scaleX = 1f + 0.22f * clear; scaleY = 1f + 0.1f * clear } }
