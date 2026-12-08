@@ -597,7 +597,7 @@ private fun PhotosTab() {
     val tl = HomeState.timeline
     val scope = rememberCoroutineScope()
     val grid = rememberMemGrid("fn-photos-" + NasAccounts.currentId)
-    LaunchedEffect(tl) { if (tl.photos.isEmpty() && !tl.loading) tl.refresh() }
+    LaunchedEffect(tl) { if (tl.autoLoad && tl.photos.isEmpty() && !tl.loading) tl.refresh() }
     var level by remember { mutableStateOf(Level.values()[Store.timelineLevel.coerceIn(0, 4)].let { if (it == Level.YEAR) Level.DAY4 else it }) }
     fun setLevel(l: Level) { level = l; Store.timelineLevel = l.ordinal }
     fun pinch(zoomIn: Boolean) { val i = level.ordinal + if (zoomIn) 1 else -1; if (i in 0..4) setLevel(Level.values()[i]) }

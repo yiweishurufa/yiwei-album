@@ -117,6 +117,8 @@ class TimelineSource {
     private var offsetInMonth = 0
     private var indexLoaded = false
     var done by mutableStateOf(false)
+    /** 1.7.78：照片页首次进入时自动联网加载。只有截图测试（假数据、不连 NAS）关掉它，App 里永远是 true。 */
+    var autoLoad = true
     /**
      * 1.7.24：现在显示的是上次保存的内容（还没拉到新的，或者拉失败了）。[offline] = 这次联网失败，首页显示离线提示。
      * 缓存状态下不翻页（done = true），恢复联网后 [refresh] 整体换成新的。

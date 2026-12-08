@@ -74,6 +74,34 @@ jobs:
             app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
 
+      # 1.7.78 界面截图（Robolectric 原生图形 + Roborazzi，假数据，不连网）：浅色 / 深色 / 130% 字体 × API 33 / 30。
+      # 只有「页面渲染时崩溃」（测试里抛异常 = 测试报告里有失败）才拦住出包；下载 Robolectric 系统镜像失败之类的环境问题只警告。
+      - name: 界面截图（渲染崩溃则不出包）
+        run: |
+          set +e
+          gradle --no-daemon --console=plain :app:testDebugUnitTest -Pscreenshots --tests 'com.hark.shiguang.screenshot.*'
+          rc=$?
+          set -e
+          ls -R app/build/outputs/roborazzi 2>/dev/null | head -80 || true
+          cat app/build/outputs/roborazzi/api33/glass-status.txt 2>/dev/null | sort -u || true
+          if [ $rc -ne 0 ]; then
+            # 测试报告里的失败若是下载 Robolectric 系统镜像 / 网络问题，算环境问题；其余失败 = 页面渲染时崩溃
+            if python3 tools/shot_failures.py app/build/test-results/testDebugUnitTest; then
+              echo "::error::界面截图：有页面渲染时崩溃，见 screenshots artifact"; exit 1
+            fi
+            echo "::warning::界面截图没有跑完（环境问题，不是页面崩溃），不拦出包"
+          fi
+
+      - name: 上传界面截图
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: screenshots
+          path: |
+            app/build/outputs/roborazzi/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+
       - name: 编译 APK
         run: |
           gradle --no-daemon --console=plain :app:assembleRelease -PciRun=${VERSION_RUN}
