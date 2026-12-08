@@ -113,7 +113,7 @@ object CastProxy {
     /** B3: routes expire after [ROUTE_TTL_MS]; [localOnly] routes are only served to loopback peers. */
     private data class Route(val url: String, val headers: Map<String, String>, val localOnly: Boolean, val expiresAt: Long)
     private val routes = ConcurrentHashMap<String, Route>()
-    /** B3: 10-minute route TTL — a leaked / guessed URL stops working on its own. */
+    /** B3: 10-minute route TTL — a leaked / guessed URL stops working on its own. 1.7.77: counted from the last request (sliding). */
     const val ROUTE_TTL_MS = 10 * 60 * 1000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val http by lazy { FnClient.http.newBuilder().readTimeout(60, TimeUnit.SECONDS).followRedirects(true).followSslRedirects(true).build() }
@@ -194,6 +194,9 @@ object CastProxy {
         // id leaked, another device on the LAN gets 403 instead of the authenticated upstream).
         if (route.expiresAt <= System.currentTimeMillis()) { routes.remove(id); return respond(out, "410 Gone") }
         if (route.localOnly && sock.inetAddress?.isLoopbackAddress != true) return respond(out, "403 Forbidden")
+        // 1.7.77：10 分钟有效期改成「最后一次使用后」10 分钟。以前从生成地址起算，看片 10 分钟后在电视上 / 外部播放器里拖进度
+        // （新的 Range 请求）就得到 410，播放停在原地。没人再用的地址仍会自己过期。
+        routes.computeIfPresent(id) { _, r -> r.copy(expiresAt = System.currentTimeMillis() + ROUTE_TTL_MS) }
         val range = lines.firstOrNull { it.startsWith("range:", true) }?.substringAfter(':')?.trim()
         val rb = Request.Builder().url(route.url).apply { route.headers.forEach { (k, v) -> header(k, v) }; if (range != null) header("Range", range) }
         if (method == "HEAD") rb.head()
