@@ -25,6 +25,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawBehind
@@ -90,9 +91,16 @@ fun SettingsScreen() {
             Div()
             Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("照片每行", color = C.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                IconButton(onClick = { val n = (HomeState.columns - 1).coerceAtLeast(3); HomeState.columns = n; Store.columns = n }) { Text("−", color = C.Text, fontSize = 20.sp) }
-                Text("${HomeState.columns} 张", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                IconButton(onClick = { val n = (HomeState.columns + 1).coerceAtMost(6); HomeState.columns = n; Store.columns = n }) { Text("+", color = C.Text, fontSize = 20.sp) }
+                // 1.7.81：「−」「+」以前没有读屏名称（读成「减号」「加号」），到 3 / 6 张时还能点但没反应；
+                // 现在读「每行少一张 / 多一张」，到头时置灰禁用，数字变化会播报
+                val cols = HomeState.columns
+                fun setCols(n: Int) { val c = n.coerceIn(SettingRows.COLS_MIN, SettingRows.COLS_MAX); HomeState.columns = c; Store.columns = c }
+                IconButton(onClick = { setCols(cols - 1) }, enabled = cols > SettingRows.COLS_MIN,
+                    modifier = Modifier.semantics { contentDescription = "每行少一张" }) { Text("−", color = if (cols > SettingRows.COLS_MIN) C.Text else C.Faint, fontSize = 20.sp) }
+                Text("$cols 张", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+                IconButton(onClick = { setCols(cols + 1) }, enabled = cols < SettingRows.COLS_MAX,
+                    modifier = Modifier.semantics { contentDescription = "每行多一张" }) { Text("+", color = if (cols < SettingRows.COLS_MAX) C.Text else C.Faint, fontSize = 20.sp) }
             }
         }
 
@@ -299,6 +307,16 @@ fun InfoDot(text: String, title: String = "说明") {
 }
 
 /**
+ * 1.7.81：设置行标题最多两行。以前一行省略，130% 字体下截图里「玻璃折射与跟手高…」看不全（MD3：主要标签不截断，字号放大时换行）。
+ * 正常字号下标题都短，仍是一行，行高不变。
+ */
+internal object SettingRows {
+    const val TITLE_LINES = 2
+    /** 设置页「照片每行」的范围（沿用原来的 3–6 张）。 */
+    const val COLS_MIN = 3; const val COLS_MAX = 6
+}
+
+/**
  * 设置行。用户 2026-10-23：副标题可选，只用来显示状态值或危险提示（一行）；功能说明改用 [info]（ⓘ）。
  * [value] 是右侧灰色状态值（「已开启」「320 MB」）；[alert] 让副标题变红；[danger] 是整行危险操作（退出、清空）。
  */
@@ -311,7 +329,7 @@ fun NavRow(icon: ImageVector, title: String, sub: String? = null, danger: Boolea
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = if (danger) C.Danger else C.Text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(title, color = if (danger) C.Danger else C.Text, style = MaterialTheme.typography.bodyLarge, maxLines = SettingRows.TITLE_LINES, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (info != null) InfoDot(info, title)
             }
             if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = if (alert) C.Danger else C.Sub, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -337,7 +355,7 @@ fun ToggleRow(icon: ImageVector, title: String, sub: String? = null, on: Boolean
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = C.Text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(title, color = C.Text, style = MaterialTheme.typography.bodyLarge, maxLines = SettingRows.TITLE_LINES, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (info != null) InfoDot(info, title)
             }
             if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = if (alert) C.Danger else C.Sub, maxLines = 1,
@@ -471,9 +489,12 @@ fun UserCaDialog(onDismiss: () -> Unit) {
         Column {
             if (hosts.isEmpty()) Text("还没有使用 https 的账户", color = C.Sub, fontSize = 14.sp)
             hosts.forEach { h ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                // 1.7.81：整行是一个开关（以前只有 30dp 高的开关本身能点，读屏只读「开关，已关闭」不知道是哪个地址）
+                fun setHost(on: Boolean) { TlsTrust.setAllowed(h, on); allowed = TlsTrust.allowedHosts(); changed.value = true }
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(h in allowed, role = androidx.compose.ui.semantics.Role.Switch) { setHost(it) },
+                    verticalAlignment = Alignment.CenterVertically) {
                     Text(h, color = C.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                    SkeuoSwitch(h in allowed) { on -> TlsTrust.setAllowed(h, on); allowed = TlsTrust.allowedHosts(); changed.value = true }
+                    Box(Modifier.clearAndSetSemantics {}) { SkeuoSwitch(h in allowed) { setHost(it) } }
                 }
             }
         }
