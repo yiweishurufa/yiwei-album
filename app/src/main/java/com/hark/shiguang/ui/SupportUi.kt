@@ -12,13 +12,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hark.shiguang.*
-import kotlinx.coroutines.launch
 
 /** 1.0.9: dialogs that can appear over any screen: crash report from the last run, update offer. Hosted by MainActivity. */
 @Composable
 fun AppOverlays() {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var crash by remember { mutableStateOf(CrashLog.pending(ctx)) }
     // 2026-10-22: a native crash / ANR is written to last.txt by a startup background thread — pick it up shortly after
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(1500); if (crash == null) crash = CrashLog.pending(ctx); kotlinx.coroutines.delay(1000); AppUpdate.autoCheck() }
@@ -55,7 +53,7 @@ fun AppOverlays() {
                     }
                 }
             },
-            confirmButton = { TextButton(enabled = p < 0f, onClick = { scope.launch { if (AppUpdate.downloadAndInstall(ctx.applicationContext, r)) AppUpdate.offer = null else AppUpdate.offer = null } }) { Text("更新", color = C.Accent) } },
+            confirmButton = { TextButton(enabled = p < 0f, onClick = { AppUpdate.start(ctx, r) }) { Text("更新", color = C.Accent) } },
             dismissButton = { Row {
                 TextButton(enabled = p < 0f, onClick = { AppUpdate.openInBrowser(ctx); AppUpdate.offer = null }) { Text("浏览器下载", color = C.Sub) }
                 TextButton(enabled = p < 0f, onClick = { Store.putStr("upd.skip", r.skipKey); AppUpdate.offer = null }) { Text("以后再说", color = C.Sub) }

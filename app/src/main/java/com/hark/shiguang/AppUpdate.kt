@@ -161,6 +161,21 @@ object AppUpdate {
         runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
+    private val installing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * 1.7.77：更新窗口「更新」按钮走这里。以前用界面的协程，Activity 重建（换深色 / 浅色、转屏、改字体大小）时被取消：
+     * 阻塞的下载照跑完，但最后打开安装器那步因取消失败，通知还卡在「正在下载 …%」，窗口回到未下载状态。
+     * 现在放进 App 级协程，连点只跑一次；按下立即显示进度（按钮置灰）。
+     */
+    fun start(c: Context, r: Release) {
+        if (!installing.compareAndSet(false, true)) return
+        progress = 0f
+        com.hark.shiguang.ui.Ops.launch {
+            try { downloadAndInstall(c.applicationContext, r); offer = null } finally { installing.set(false); if (progress >= 0f) progress = -1f }
+        }
+    }
+
     /** Downloads through the mirror chain with a progress notification, verifies, opens the installer. */
     suspend fun downloadAndInstall(c: Context, r: Release): Boolean = withContext(Dispatchers.IO) {
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -211,6 +226,10 @@ object AppUpdate {
             note(100, "下载完成，点安装", false); progress = -1f
             withContext(Dispatchers.Main) { install(c, out) }
             true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 1.7.77：被取消时不弹失败提示，但要收掉「正在下载」常驻通知（以前在这里被当成普通失败，收通知那步又因取消抛出）
+            progress = -1f; runCatching { nm?.cancel(4109) }   // 同步
+            throw e
         } catch (e: SignatureMismatch) {
             Diag.log("UPD", "download failed: signature mismatch, installer NOT launched")
             progress = -1f; suspendRunCatching { nm?.cancel(4109) }; suspendRunCatching { out.delete() }
