@@ -294,7 +294,10 @@ fun ErrorState(message: String?, onRetry: () -> Unit, onFix: ((com.hark.shiguang
         Text(k.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(k.hint, style = MaterialTheme.typography.bodyMedium, color = C.Sub, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.s).widthIn(max = 300.dp))
         // 1.7.46（审计 P1-8）：失败原因是这页最该读的一句，不再用装饰色 Faint（≈3.3:1），改次要文字色 Sub（≥ 4.5:1）
-        if (!message.isNullOrBlank() && message != k.title) Text(message, color = C.Sub, fontSize = TextSize.caption, textAlign = TextAlign.Center, maxLines = 3,
+        // 1.7.77：小字只留中文说明（FriendlyError.detail），英文原文 / 异常名只进诊断日志
+        LaunchedEffect(message) { if (!message.isNullOrBlank()) com.hark.shiguang.Diag.log("ERRPAGE", message.take(300)) }
+        val detail = remember(message) { com.hark.shiguang.FriendlyError.detail(message) }
+        if (!detail.isNullOrBlank() && detail != k.title) Text(detail, color = C.Sub, fontSize = TextSize.caption, textAlign = TextAlign.Center, maxLines = 3,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.s).widthIn(max = 300.dp))
         Spacer(Modifier.height(Space.xl))
         GradientButton(k.action, Modifier.widthIn(min = 160.dp)) {

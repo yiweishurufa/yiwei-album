@@ -32,4 +32,25 @@ class ErrorKindsTest {
     }
 
     private val TlsHintForTest = "SSL 连接失败：证书不受信任或已过期。"
+
+    @Test fun `失败页小字只留中文说明`() {
+        assertEquals("网络错误", FriendlyError.detail("网络错误：Failed to connect to /192.168.1.5:5666"))
+        assertEquals(null, FriendlyError.detail("java.io.EOFException: unexpected end of stream"))
+        assertEquals(null, FriendlyError.detail(null))
+        assertEquals("连不上 NAS（已试 a.com、b.com）。请检查域名，或在端口里手动填写外网端口。",
+            FriendlyError.detail("连不上 NAS（已试 a.com、b.com）。请检查域名，或在端口里手动填写外网端口。\nfailed to connect to a.com"))
+        assertEquals("网盘账户已移除", FriendlyError.detail("网盘账户已移除"))
+        assertEquals(160, FriendlyError.detail("长".repeat(500))!!.length)
+    }
+
+    @Test fun `只要原因和行内提示`() {
+        assertEquals("连不上服务器", FriendlyError.reason("timeout"))
+        assertEquals("这个格式暂不支持编辑", FriendlyError.reason("这个格式暂不支持编辑"))
+        assertEquals(null, FriendlyError.reason("IllegalStateException"))
+        assertEquals(null, FriendlyError.reason(null))
+        val long = "地址不是 WebDAV 目录，请确认路径以 /dav 结尾，或者换成 NAS 后台里显示的那个完整的 WebDAV 地址再试一次。"
+        assertEquals(long, FriendlyError.text("$long\nHTTP 405", "连接失败"))
+        assertEquals("连接失败：连不上服务器", FriendlyError.text("网络错误：timeout", "连接失败"))
+        assertEquals("连接失败，可以重试一次", FriendlyError.text("java.lang.IllegalStateException", "连接失败"))
+    }
 }

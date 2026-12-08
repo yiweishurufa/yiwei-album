@@ -366,7 +366,7 @@ private fun FixMatchDialog(lib: MovieLib, m: MovieItem, onDismiss: () -> Unit) {
     fun search() = scope.launch {
         busy = true; err = null
         suspendRunCatching { withContext(Dispatchers.IO) { Tmdb.search(kind, q.trim(), year.toIntOrNull()) } }
-            .onSuccess { hits = it; if (it.isEmpty()) err = "没有结果，换个名字或去掉年份" }.onFailure { err = it.message }
+            .onSuccess { hits = it; if (it.isEmpty()) err = "没有结果，换个名字或去掉年份" }.onFailure { com.hark.shiguang.Diag.log("FAIL", "tmdb search: ${it.message}"); err = com.hark.shiguang.FriendlyError.text(it.message, "搜索失败") }
         busy = false
     }
     AppAlertDialog(onDismissRequest = onDismiss, containerColor = C.Surface, title = { Text("重新识别 / 手动选择", color = C.Text) }, text = {
@@ -481,7 +481,7 @@ internal fun FolderPicker(fs: MovieFs, kind: String, onDismiss: () -> Unit, fmOn
     LaunchedEffect(path) {
         dirs = null; err = null
         suspendRunCatching { withContext(Dispatchers.IO) { fs.list(path).filter { it.isDir && !it.name.startsWith(".") && !(fmOnly && path.isEmpty() && !it.path.startsWith("fm:")) } } }
-            .onSuccess { dirs = it.sortedBy { d -> d.name.lowercase() } }.onFailure { err = it.message; dirs = emptyList() }
+            .onSuccess { dirs = it.sortedBy { d -> d.name.lowercase() } }.onFailure { com.hark.shiguang.Diag.log("FAIL", "list dir: ${it.message}"); err = com.hark.shiguang.FriendlyError.text(it.message, "读取目录失败"); dirs = emptyList() }
     }
     androidx.activity.compose.BackHandler { if (stack.size > 1) stack = stack.dropLast(1) else onDismiss() }
     Column(Modifier.fillMaxSize()) {

@@ -57,7 +57,7 @@ fun EditScreen(p: Photo) {
     val ctx = LocalContext.current
     var src by remember { mutableStateOf<Bitmap?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(p.key) { suspendRunCatching { withContext(Dispatchers.IO) { loadOriginal(p) } }.onSuccess { src = it }.onFailure { err = it.message ?: "读取原图失败" } }
+    LaunchedEffect(p.key) { suspendRunCatching { withContext(Dispatchers.IO) { loadOriginal(p) } }.onSuccess { src = it }.onFailure { com.hark.shiguang.Diag.log("FAIL", "editor load: ${it.message}"); err = com.hark.shiguang.FriendlyError.message(it.message, "读取原图失败") } }
     var rot by remember { mutableIntStateOf(0) }
     var bright by remember { mutableFloatStateOf(0f) }    // -1..1
     var contrast by remember { mutableFloatStateOf(1f) }  // 0.5..1.6

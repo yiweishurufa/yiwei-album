@@ -340,7 +340,7 @@ object Ops {
                 val e = CloudPhotos.entryOf(p) ?: com.hark.shiguang.cloud.CloudEntry(p.fileName, p.cloudPath, false, p.size, 0, null, !p.isVideo, p.isVideo)
                 // 优化 5：WebDAV 删除先进 App 内回收站（最近删除，30 天）；关掉开关时照旧直接删除
                 suspendRunCatching { if (src is com.hark.shiguang.cloud.WebDavSource && com.hark.shiguang.DavRecycle.enabled) com.hark.shiguang.DavRecycle.trash(acc, src, e) else src.delete(e) }
-                    .onSuccess { ok.add(p.cloudPath) }.onFailure { failed.add(it.message ?: p.fileName) }
+                    .onSuccess { ok.add(p.cloudPath) }.onFailure { com.hark.shiguang.Diag.log("FAIL", "delete ${p.fileName}: ${it.message}"); failed.add(com.hark.shiguang.FriendlyError.reason(it.message) ?: p.fileName) }
             }
             if (ok.isNotEmpty()) com.hark.shiguang.Dav.lib(acc).removeLocal(ok)
         }

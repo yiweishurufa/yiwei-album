@@ -456,7 +456,7 @@ fun MoviePlayerScreen(r: Route.MoviePlay) {
                 if (e is kotlinx.coroutines.CancellationException) return@onFailure
                 FnTvQuality.log("switch failed: ${e.message}")
                 if (wasHls && player.currentMediaItemIndex == i) reload(i, q, fileUrl(q), false, seekGate.position().coerceAtLeast(0))
-                hint = "转码没有开始：${e.message ?: "未知错误"}，" + if (wasHls) "已回到原画" else "继续播放原画"
+                hint = "转码没有开始" + (com.hark.shiguang.FriendlyError.reason(e.message)?.let { "（$it）" } ?: "") + "，" + if (wasHls) "已回到原画" else "继续播放原画"
             }
         }
     }

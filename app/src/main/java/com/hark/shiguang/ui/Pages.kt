@@ -648,7 +648,7 @@ fun DavDialog(old: CloudAccount?, onDismiss: () -> Unit, onSaved: (CloudAccount)
             val base = draft()
             suspendRunCatching { CloudSources.create(base).connect() }
                 .onSuccess { CloudAccounts.save(it); if (old != null) Dav.forget(it.id); onSaved(it) }
-                .onFailure { err = it.message ?: "连接失败"; busy = false }
+                .onFailure { com.hark.shiguang.Diag.log("FAIL", "webdav connect: ${it.message}"); err = com.hark.shiguang.FriendlyError.text(it.message, "连接失败"); busy = false }
         }
     }
     AppAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = C.Surface, title = { Text(if (old == null) "添加 WebDAV" else "编辑 WebDAV", color = C.Text) }, text = {

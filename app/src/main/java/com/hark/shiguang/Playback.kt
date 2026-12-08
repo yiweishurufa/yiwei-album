@@ -320,7 +320,7 @@ object ExternalPlayer {
     /** Opens [url] in another app. Returns a short message for a toast (null = opened without anything to say). */
     fun open(ctx: Context, url: String, headers: Map<String, String>, name: String, audio: Boolean): String? {
         val needsAuth = headers.isNotEmpty() && url.startsWith("http")
-        val target = if (needsAuth) runCatching { CastProxy.serveLocal(url, headers, name) }.getOrElse { return "无法生成本机临时地址：${it.message}" } else url
+        val target = if (needsAuth) runCatching { CastProxy.serveLocal(url, headers, name) }.getOrElse { Diag.log("CAST", "serveLocal: ${it.message}"); return "无法生成本机临时地址" + (FriendlyError.reason(it.message)?.let { r -> "（$r）" } ?: "") } else url
         val mime = (if (audio) "audio/*" else "video/*")
         val i = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(target), mime)
             .putExtra("title", name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)

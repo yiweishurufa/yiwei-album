@@ -67,7 +67,7 @@ fun AiSettingsScreen() {
                             freeBusy = true; freeErr = null
                             scope.launch {
                                 suspendRunCatching { AiClient.freeModels() }.onSuccess { freeList = it; if (it.isEmpty()) freeErr = "今天没有免费模型" }
-                                    .onFailure { freeErr = it.message ?: "获取失败" }
+                                    .onFailure { com.hark.shiguang.Diag.log("FAIL", "free models: ${it.message}"); freeErr = com.hark.shiguang.FriendlyError.message(it.message, "获取免费模型失败") }
                                 freeBusy = false
                             }
                         }.padding(horizontal = 14.dp, vertical = 8.dp))

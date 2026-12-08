@@ -55,5 +55,34 @@ object FriendlyError {
         if (m.isNotEmpty() && CJK.containsMatchIn(m) && m.length <= 40 && !TECH.containsMatchIn(m)) return m
         return "$act，可以重试一次"
     }
+
+    /** 1.7.77：只要原因、不带操作名（拼进「转码没有开始（连不上服务器）」这类句子）；说不清时 null。 */
+    fun reason(raw: String?): String? {
+        val m = raw?.trim().orEmpty()
+        val kind = ErrorKind.of(m)
+        if (kind != ErrorKind.OTHER) return kind.title
+        return m.takeIf { it.isNotEmpty() && CJK.containsMatchIn(it) && it.length <= 40 && !TECH.containsMatchIn(it) }
+    }
+
+    /**
+     * 1.7.77：失败页（ErrorState）标题下那行小字。以前直接显示原文，会出现「网络错误：Failed to connect to /192.168…」
+     * 「java.io.EOFException」这类英文。现在只留我们自己写的中文说明：逐行看，去掉「：」后面没有中文的英文尾巴，
+     * 整行没有中文或像技术原文的行丢掉；最多 160 字。什么都不剩时返回 null（页面只显示标题和处理办法）。
+     */
+    fun detail(raw: String?): String? {
+        val lines = raw.orEmpty().lines().mapNotNull { line ->
+            var l = line.trim()
+            val cut = l.indexOfAny(charArrayOf('：', ':'))
+            if (cut > 0 && !CJK.containsMatchIn(l.substring(cut + 1))) l = l.substring(0, cut).trim()
+            l.takeIf { it.isNotEmpty() && CJK.containsMatchIn(it) && !TECH.containsMatchIn(it) }
+        }
+        return lines.joinToString("\n").take(160).ifEmpty { null }
+    }
+
+    /**
+     * 1.7.77：表单 / 行内的红字提示。我们自己写的较长中文指引（>40 字，[message] 会丢掉）去掉英文尾巴后原样给，
+     * 其余同 [message]。
+     */
+    fun text(raw: String?, action: String): String = detail(raw)?.takeIf { it.length > 40 } ?: message(raw, action)
 }
 

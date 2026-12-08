@@ -152,7 +152,7 @@ object LanScan {
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Throwable) {
             Diag.e("LAN", e)
-            lastReason = "搜索出错：${e.message ?: e.javaClass.simpleName}。可以手动输入地址。"
+            lastReason = "搜索出错" + (com.hark.shiguang.FriendlyError.reason(e.message)?.let { "（$it）" } ?: "") + "，可以手动输入地址。"
             emptyList()
         } finally { phase = "" }
     }

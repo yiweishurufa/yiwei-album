@@ -45,7 +45,7 @@ fun CastDialog(media: CastMedia?, onDismiss: () -> Unit) {
             delay(1500)
         }
     }
-    fun act(f: (DlnaDevice) -> Unit) { val d = CastState.device ?: return; scope.launch { suspendRunCatching { withContext(Dispatchers.IO) { f(d) } }.onFailure { CastState.error = it.message } } }
+    fun act(f: (DlnaDevice) -> Unit) { val d = CastState.device ?: return; scope.launch { suspendRunCatching { withContext(Dispatchers.IO) { f(d) } }.onFailure { com.hark.shiguang.Diag.log("FAIL", "cast act: ${it.message}"); CastState.error = com.hark.shiguang.FriendlyError.message(it.message, "投屏操作失败") } } }
 
     AppAlertDialog(onDismissRequest = onDismiss, containerColor = C.Surface,
         title = { Text(if (dev == null) "投屏到电视" else "正在投屏", color = C.Text) },
