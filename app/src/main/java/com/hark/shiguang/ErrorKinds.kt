@@ -86,3 +86,13 @@ object FriendlyError {
     fun text(raw: String?, action: String): String = detail(raw)?.takeIf { it.length > 40 } ?: message(raw, action)
 }
 
+
+/** 1.7.82：WebDAV 连不上时的补充提示。飞牛 fnOS 1.2.1202 升级后默认关闭了 WebDAV，用户最常见的原因就是这个。 */
+object DavHint {
+    const val FN_HINT = "若连的是飞牛：飞牛 1.2.1202 升级后默认关闭了 WebDAV，请到飞牛设置里重新打开 WebDAV 再试。"
+    fun append(text: String, raw: String?): String {
+        val m = raw?.lowercase().orEmpty()
+        val refused = listOf("无法连接服务器", "连接超时", "connection refused", "failed to connect", "connect failed", "timed out").any { m.contains(it) }
+        return if (refused && !text.contains("WebDAV")) "$text\n$FN_HINT" else text
+    }
+}
