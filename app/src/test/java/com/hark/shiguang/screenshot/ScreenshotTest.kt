@@ -186,6 +186,7 @@ class ScreenshotTest {
 
     private fun home(photos: List<Photo>, error: String? = null, tab: Int = 0) {
         Nav.reset(Route.Home)
+        com.hark.shiguang.ui.ViewerReturn.lastKey = null   // 别让上一个用例（大图）把网格滚到半中间
         HomeState.source = "fn"
         HomeState.tab = tab
         HomeState.switching = false
