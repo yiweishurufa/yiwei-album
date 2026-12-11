@@ -299,6 +299,12 @@ fun ErrorState(message: String?, onRetry: () -> Unit, onFix: ((com.hark.shiguang
         val detail = remember(message) { com.hark.shiguang.FriendlyError.detail(message) }
         if (!detail.isNullOrBlank() && detail != k.title) Text(detail, color = C.Sub, fontSize = TextSize.caption, textAlign = TextAlign.Center, maxLines = 3,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.s).widthIn(max = 300.dp))
+        // 1.7.86：用 WebDAV 连飞牛的人升级飞牛 1.2.1202 后突然连不上——主页错误页也要说一句（以前只有添加账号的表单有）
+        val davHint = remember(message) {
+            if (k == com.hark.shiguang.ErrorKind.NETWORK && HomeState.source == "dav" && com.hark.shiguang.DavHint.append("", message).isNotEmpty()) com.hark.shiguang.DavHint.FN_HINT else null
+        }
+        if (davHint != null) Text(davHint, color = C.Sub, fontSize = TextSize.caption, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = Space.s).widthIn(max = 300.dp))
         Spacer(Modifier.height(Space.xl))
         GradientButton(k.action, Modifier.widthIn(min = 160.dp)) {
             when {
