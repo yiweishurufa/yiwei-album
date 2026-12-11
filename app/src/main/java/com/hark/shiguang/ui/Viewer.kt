@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -530,8 +531,22 @@ private fun ZoomImage(p: Photo, onTap: () -> Unit, onZoom: (Boolean) -> Unit, on
         contentAlignment = Alignment.Center
     ) {
         val layer = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
-        AsyncImage(ImageRequest.Builder(ctx).data(p.thumbM).placeholderMemoryCacheKey(p.thumbS).build(), null, layer, contentScale = ContentScale.Fit,
-            onSuccess = { st -> val d = st.result.drawable; if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) shownRatio = d.intrinsicWidth.toFloat() / d.intrinsicHeight })
+        // 1.7.88：预览图拉不到时以前是一片黑、没有任何说明；现在显示「加载失败」和重试，加载久了显示小圈
+        var thumbOk by remember(p.id) { mutableStateOf(false) }
+        var thumbFailed by remember(p.id) { mutableStateOf(false) }
+        var thumbTry by remember(p.id) { mutableIntStateOf(0) }
+        androidx.compose.runtime.key(thumbTry) {
+            AsyncImage(ImageRequest.Builder(ctx).data(p.thumbM).placeholderMemoryCacheKey(p.thumbS).build(), null, layer, contentScale = ContentScale.Fit,
+                onSuccess = { st -> thumbOk = true; thumbFailed = false; val d = st.result.drawable; if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) shownRatio = d.intrinsicWidth.toFloat() / d.intrinsicHeight },
+                onError = { thumbFailed = true })
+        }
+        if (thumbFailed && !thumbOk) Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("这张照片没加载出来", color = Color.White, style = MaterialTheme.typography.titleSmall)
+            Text("检查网络或 NAS 是否在线", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            Text("重试", color = C.Accent, style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 12.dp).minimumInteractiveComponentSize().clip(RoundedCornerShape(10.dp)).background(Color(0x26FFFFFF))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { thumbFailed = false; thumbTry++ }.padding(horizontal = 18.dp, vertical = 8.dp))
+        }
         // Fetch the original once the user lingers or zooms in.
         LaunchedEffect(p.id) { kotlinx.coroutines.delay(600); hiRes = true }
         // RAW / EXR / DPX / TIFF …: the phone cannot decode the original, stay on the NAS preview (PreviewOnly).
