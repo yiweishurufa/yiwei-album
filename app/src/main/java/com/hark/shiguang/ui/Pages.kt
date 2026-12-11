@@ -398,6 +398,11 @@ fun FoldersScreen(r: Route.Folders) {
                     if (i >= photos.size - 12) LaunchedEffect(photos.size) { more() }
                     SelCell(photos[i]) { Nav.push(Route.Viewer(photos.toList(), i)) }
                 }
+                if (err != null && photos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "more-failed") {
+                    TextButton(onClick = { err = null; scope.launch { more() } }, modifier = Modifier.fillMaxWidth()) {
+                        Text("加载更多失败，点此重试", color = C.Sub)
+                    }
+                }
             }
         }
         SelectionBar(Modifier.align(Alignment.BottomCenter))
