@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 1.7.85 图标 v3：背景透明，桌面只显示主体本身（无底板的不规则图标）。前景见 drawable-nodpi/ic_fg.png，由 tools/gen_app_icon_v3.py 生成 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@android:color/transparent" />
-</shape>

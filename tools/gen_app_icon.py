@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-【已停用】1.7.85 起图标换成 v3「多彩」，由 tools/gen_app_icon_v3.py 生成；本脚本只生成 ic_mono.xml 时仍可参考，别再跑它覆盖 ic_bg / ic_fg / 启动页。
+【已停用】1.7.85 起图标换成 v3「多彩」，由 tools/gen_app_icon_v3.py 生成；1.7.87 起桌面图标是传统 PNG，ic_bg/ic_mono 已删除，别再跑本脚本。
 
 一维相册 1.7.11 App 图标（v2「液态玻璃」）生成器：自适应图标前景 / 背景 / 单色 + 启动页图标，全部矢量。
 
