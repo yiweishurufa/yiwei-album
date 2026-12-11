@@ -439,15 +439,18 @@ fun MusicListScreen(r: Route.MusicList) {
     val v = lib.version
     // A2：「我喜欢」「最近播放」按记录的顺序（新的在前），库里已不存在的歌跳过
     val marks = when (r.kind) { "fav" -> lib.favs.toList(); "recent" -> lib.recent.toList(); else -> null }
-    val tracks = remember(v, lib.tracks.size, r, marks) {
-        when (r.kind) {
-            "fav", "recent" -> { val byId = lib.tracks.associateBy { it.id }; marks.orEmpty().mapNotNull { byId[it] } }
-            "album" -> lib.tracks.filter { it.albumKey == r.key }.sortedWith(compareBy({ it.discNo }, { it.trackNo }, { it.name }))
+    // 1.7.83：整库过滤 + 排序放到后台线程（几千首时歌手页打开不再掉帧）；算完前显示加载圈
+    val snapshot = lib.tracks.toList()
+    val loaded by produceState<List<Track>?>(null, v, snapshot.size, r, marks) {
+        value = withContext(Dispatchers.Default) { when (r.kind) {
+            "fav", "recent" -> { val byId = snapshot.associateBy { it.id }; marks.orEmpty().mapNotNull { byId[it] } }
+            "album" -> snapshot.filter { it.albumKey == r.key }.sortedWith(compareBy({ it.discNo }, { it.trackNo }, { it.name }))
             // 1.7.33：按规范键比（「01张杰」「张杰」「张 杰」都算张杰）
-            "artist" -> MusicArtist.key(r.key).let { k -> lib.tracks.filter { t -> t.artists.any { MusicArtist.key(it) == k } } }.sortedWith(Comparator<Track> { a, b -> collator.compare(a.album, b.album) }.thenBy { it.discNo }.thenBy { it.trackNo })
-            else -> lib.tracks.filter { it.folder == r.key }.sortedWith(compareBy({ it.discNo }, { it.trackNo }, { it.name }))
-        }
+            "artist" -> MusicArtist.key(r.key).let { k -> snapshot.filter { t -> t.artists.any { MusicArtist.key(it) == k } } }.sortedWith(Comparator<Track> { a, b -> collator.compare(a.album, b.album) }.thenBy { it.discNo }.thenBy { it.trackNo })
+            else -> snapshot.filter { it.folder == r.key }.sortedWith(compareBy({ it.discNo }, { it.trackNo }, { it.name }))
+        } }
     }
+    val tracks = loaded ?: return Box(Modifier.fillMaxSize().appBackground(), contentAlignment = Alignment.Center) { AppSpinner(color = C.Accent, modifier = Modifier.size(28.dp)) }
     // 1.7.33：歌手页头像优先用歌手照片
     val art = (if (r.kind == "artist") lib.artistPhoto(r.title) else null) ?: tracks.firstNotNullOfOrNull { it.artPath }
     val first = tracks.firstOrNull()
