@@ -182,7 +182,7 @@ object CastProxy {
         val sb = StringBuilder()
         while (true) {
             val b = ins.read(); if (b < 0) return
-            if (b == '\n'.code) { val l = sb.toString().trimEnd('\r'); sb.setLength(0); if (l.isEmpty()) break; lines += l } else sb.append(b.toChar())
+            if (b == '\n'.code) { val l = sb.toString().trimEnd('\r'); sb.setLength(0); if (l.isEmpty()) break; lines += l } else { sb.append(b.toChar()); if (sb.length > 8192) return }
             if (lines.size > 100) return
         }
         val first = lines.firstOrNull()?.split(' ') ?: return
