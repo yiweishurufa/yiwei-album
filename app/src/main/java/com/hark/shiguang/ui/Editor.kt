@@ -57,7 +57,8 @@ fun EditScreen(p: Photo) {
     val ctx = LocalContext.current
     var src by remember { mutableStateOf<Bitmap?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(p.key) { suspendRunCatching { withContext(Dispatchers.IO) { loadOriginal(p) } }.onSuccess { src = it }.onFailure { com.hark.shiguang.Diag.log("FAIL", "editor load: ${it.message}"); err = com.hark.shiguang.FriendlyError.message(it.message, "读取原图失败") } }
+    var loadTry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(p.key, loadTry) { suspendRunCatching { withContext(Dispatchers.IO) { loadOriginal(p) } }.onSuccess { src = it }.onFailure { com.hark.shiguang.Diag.log("FAIL", "editor load: ${it.message}"); err = com.hark.shiguang.FriendlyError.message(it.message, "读取原图失败") } }
     var rot by remember { mutableIntStateOf(0) }
     var bright by remember { mutableFloatStateOf(0f) }    // -1..1
     var contrast by remember { mutableFloatStateOf(1f) }  // 0.5..1.6
@@ -93,7 +94,10 @@ fun EditScreen(p: Photo) {
         Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
             val bmp = rotated
             when {
-                err != null -> Text(err.orEmpty(), color = Color.White)
+                err != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(err.orEmpty(), color = Color.White)
+                    TextButton(onClick = { err = null; loadTry++ }) { Text("重试", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                }
                 bmp == null -> AppSpinner(color = Color.White, strokeWidth = 2.dp)
                 else -> CropView(bmp, crop, aspect, bright, contrast, editable = tool == 0) { crop = it }
             }
