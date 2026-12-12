@@ -540,6 +540,11 @@ private fun ZoomImage(p: Photo, onTap: () -> Unit, onZoom: (Boolean) -> Unit, on
                 onSuccess = { st -> thumbOk = true; thumbFailed = false; val d = st.result.drawable; if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) shownRatio = d.intrinsicWidth.toFloat() / d.intrinsicHeight },
                 onError = { thumbFailed = true })
         }
+        // 1.7.92：预览图 0.7 秒还没出来，中间显示一个小圈，不再是一片黑
+        var slow by remember(p.id, thumbTry) { mutableStateOf(false) }
+        LaunchedEffect(p.id, thumbTry) { kotlinx.coroutines.delay(700); slow = true }
+        if (slow && !thumbOk && !thumbFailed) androidx.compose.material3.CircularProgressIndicator(
+            Modifier.align(Alignment.Center).size(32.dp), color = Color.White.copy(alpha = 0.8f), strokeWidth = 2.5.dp)
         if (thumbFailed && !thumbOk) Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("这张照片没加载出来", color = Color.White, style = MaterialTheme.typography.titleSmall)
             Text("检查网络或 NAS 是否在线", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
