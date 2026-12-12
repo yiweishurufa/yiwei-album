@@ -169,9 +169,9 @@ fun MusicTab() {
                     val busy = (view == null && all.isNotEmpty()) || lib.scanning
                     if (busy) AppSpinner(color = C.Sub, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
                     else Icon(if (q.isNotEmpty()) KI.search() else KI.music(), null, tint = C.Faint, modifier = Modifier.size(44.dp))
-                    Text(if (view == null && all.isNotEmpty()) "正在整理…" else if (lib.scanning) "正在扫描…" else if (q.isNotEmpty()) "没有找到「$q」" else "还没找到音乐",
+                    Text(if (view == null && all.isNotEmpty()) "正在整理…" else if (lib.scanning) "正在扫描…" else if (q.isNotEmpty()) "没有找到「$q」" else "还没扫到音乐",
                         style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.l))
-                    if (!busy && q.isEmpty()) Text("支持 mp3、flac、ape、wav、m4a、ogg、opus、wma、dsf、aiff、wv。", style = MaterialTheme.typography.bodyMedium, color = C.Sub,
+                    if (!busy && q.isEmpty()) Text("所选文件夹里没扫到歌，可下拉重新扫描。支持 mp3、flac、ape、wav、m4a、ogg、opus、wma、dsf、aiff、wv。", style = MaterialTheme.typography.bodyMedium, color = C.Sub,
                         textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.s))
                 }
             }
