@@ -143,7 +143,12 @@ fun StorageScreen() {
     // 1.7.17：缩略图缓存上限从设置首页移到这里（存储键 thumbCacheMb 不变）
     var limitOpen by remember { mutableStateOf(false) }
     var limitMb by remember { mutableIntStateOf(Store.thumbCacheMb) }
-    LaunchedEffect(tick) { parts = withContext(Dispatchers.IO) { suspendRunCatching { StorageUsage.measure(ctx) }.getOrNull() ?: emptyList() } }
+    LaunchedEffect(tick) {
+        val r = withContext(Dispatchers.IO) { suspendRunCatching { StorageUsage.measure(ctx) } }
+        // 1.7.93：统计出错时提示一声，不再悄悄显示成「0 B」
+        r.onFailure { failToast(ctx, it, "统计存储空间失败") }
+        parts = r.getOrNull() ?: emptyList()
+    }
     val total = parts?.sumOf { it.bytes } ?: 0L
     val clearable = parts?.filter { it.kind.clearable }?.sumOf { it.bytes } ?: 0L
     // 环形图从 0 长到位（移除动画时直接到位）；每次重新统计后重播
