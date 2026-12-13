@@ -516,6 +516,13 @@ fun CollectionScreen(r: Route.Collection) {
     val shown by remember(src) { derivedStateOf { com.hark.shiguang.Hidden.visible(src.photos.toList()) } }
     val entries by remember(src) { derivedStateOf { buildEntries(shown, src.grouped) } }
     val grid = rememberMemGrid("c" + System.identityHashCode(r))
+    // 1.7.96：往下翻页失败以前悄悄停在半截；现在提示并给「重试」（第一页失败走错误页，这里只管已有照片的情况）
+    val pageErr = src.error
+    LaunchedEffect(pageErr) {
+        if (pageErr != null && src.photos.isNotEmpty()) {
+            Snack.show("后面的照片没加载出来", "重试") { src.more = true; scope.launch { src.next() } }
+        }
+    }
     val cols = adaptiveCols(HomeState.columns.coerceAtMost(4))
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }
