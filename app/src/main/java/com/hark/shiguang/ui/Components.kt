@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -287,7 +288,9 @@ fun ErrorState(message: String?, onRetry: () -> Unit, onFix: ((com.hark.shiguang
         com.hark.shiguang.ErrorKind.NOT_FOUND -> KI.folder()
         com.hark.shiguang.ErrorKind.OTHER -> KI.alert()
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    // 1.7.94：大字体 / 小屏下内容比屏幕高时可上下滑动，按钮不再被挤出屏幕；够高时仍居中
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxWidth().heightIn(min = maxHeight).then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())).padding(horizontal = 40.dp, vertical = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         // 网络 / 其它错误用中性色（多半能重试）；密码、证书、空间这类要用户处理的用错误色
         Icon(icon, null, tint = if (k == com.hark.shiguang.ErrorKind.OTHER || k == com.hark.shiguang.ErrorKind.NETWORK) C.Faint else C.Danger, modifier = Modifier.size(44.dp).statePop())
         Spacer(Modifier.height(Space.l))
@@ -320,6 +323,7 @@ fun ErrorState(message: String?, onRetry: () -> Unit, onFix: ((com.hark.shiguang
         }
         if (k != com.hark.shiguang.ErrorKind.NETWORK && k != com.hark.shiguang.ErrorKind.OTHER)
             QuietButton("重试", C.Sub, Modifier.padding(top = Space.xs), onRetry)
+    }
     }
 }
 
