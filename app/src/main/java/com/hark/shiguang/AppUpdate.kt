@@ -159,6 +159,7 @@ object AppUpdate {
     fun openInBrowser(c: Context) {
         val u = MIRRORS.first().map(APK_URL) ?: APK_URL
         runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { com.hark.shiguang.ui.toast(c, "手机上没有浏览器，打不开下载页；请换个浏览器或稍后在设置里再检查更新") }
     }
 
     private val installing = java.util.concurrent.atomic.AtomicBoolean(false)
