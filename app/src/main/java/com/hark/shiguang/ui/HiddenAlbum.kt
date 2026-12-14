@@ -43,7 +43,7 @@ fun rememberDeviceAuth(onResult: (Boolean) -> Unit): () -> Unit {
                         override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { cb(true) }
                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) { cb(false) }
                     })
-                }.onFailure { cb(false) }
+                }.onFailure { toast(ctx, "这台手机打不开验证界面，没能进入隐藏相册"); cb(false) }
             } else {
                 @Suppress("DEPRECATION")
                 val i = km.createConfirmDeviceCredentialIntent("打开隐藏相册", "验证锁屏密码")
