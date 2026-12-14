@@ -49,6 +49,6 @@ object MediaAccess {
         runCatching {
             c.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + c.packageName))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+        }.onFailure { com.hark.shiguang.ui.toast(c, "打不开系统设置，请手动到 设置 → 应用 → 一维相册 → 权限 里修改") }
     }
 }
