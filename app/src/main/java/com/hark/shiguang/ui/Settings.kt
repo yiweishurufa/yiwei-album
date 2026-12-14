@@ -179,7 +179,7 @@ fun SettingsScreen() {
             helpOpen = false
             scope.launch {
                 val f = suspendRunCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Diag.writeExport() } }.getOrNull()
-                if (f == null) toast(ctx, "导出失败") else Diag.share(ctx, f)
+                if (f == null) toast(ctx, "导出失败") else try { Diag.share(ctx, f) } catch (e: Exception) { toast(ctx, "没能打开分享面板，请稍后再试") }
             }
         },
     ))
