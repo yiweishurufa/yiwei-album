@@ -650,6 +650,13 @@ private fun PhotosTab() {
     fun retry() { scope.launch { suspendRunCatching { Endpoint.autoSelect() }; tl.refresh() } }
     val ctx = LocalContext.current
     LaunchedEffect(tl, tl.offline) { if (tl.offline) toast(ctx, "连不上飞牛，先显示上次的内容") }
+    // 1.7.103：往下翻到一半加载失败时以前没有任何提示、也没法重试；现在弹一条带「重试」的提示（和人物/合集页一致）
+    val pageErr = tl.error
+    LaunchedEffect(tl, pageErr) {
+        if (pageErr != null && tl.photos.isNotEmpty() && !tl.offline) {
+            Snack.show("后面的照片没加载出来", "重试") { scope.launch { tl.next() } }
+        }
+    }
     // B7：飞牛照片页下拉刷新（重新拉时间线）
     PullRefreshBox(enabled = !tl.loading, onRefresh = { retry() }) {
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
