@@ -74,6 +74,7 @@ fun VideosTab(dav: Boolean, inPhotos: Boolean = false) {
         } else {
             val src = remember(NasAccounts.currentId, NasVideos.version) { NasVideos.get() }
             LaunchedEffect(src) { src.start() }
+            PageFailSnack(src, scope)
             val shown by remember(src) { derivedStateOf { MediaIsolation.version; Hidden.visible(MediaIsolation.fnVisible(src.photos.toList())) } }
             val entries by remember(src) { derivedStateOf { buildEntries(shown, true) } }
             when {

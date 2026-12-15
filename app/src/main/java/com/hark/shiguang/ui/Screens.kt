@@ -102,6 +102,17 @@ class PhotoSource(val pageSize: Int = 120, val grouped: Boolean = true, private 
     suspend fun refresh() { photos.clear(); requested = 0; more = true; next() }
 }
 
+/** 1.7.102：合集页、人物页、视频页共用——已有照片时往下翻页失败，提示并给「重试」（第一页失败走各页自己的错误页）。 */
+@Composable
+fun PageFailSnack(src: PhotoSource, scope: kotlinx.coroutines.CoroutineScope) {
+    val pageErr = src.error
+    LaunchedEffect(pageErr) {
+        if (pageErr != null && src.photos.isNotEmpty()) {
+            Snack.show("后面的照片没加载出来", "重试") { src.more = true; scope.launch { src.next() } }
+        }
+    }
+}
+
 /** Timeline: walks the day index month by month, like the official web client. */
 class TimelineSource {
     private companion object { const val PAGE = 500 }
@@ -517,12 +528,7 @@ fun CollectionScreen(r: Route.Collection) {
     val entries by remember(src) { derivedStateOf { buildEntries(shown, src.grouped) } }
     val grid = rememberMemGrid("c" + System.identityHashCode(r))
     // 1.7.96：往下翻页失败以前悄悄停在半截；现在提示并给「重试」（第一页失败走错误页，这里只管已有照片的情况）
-    val pageErr = src.error
-    LaunchedEffect(pageErr) {
-        if (pageErr != null && src.photos.isNotEmpty()) {
-            Snack.show("后面的照片没加载出来", "重试") { src.more = true; scope.launch { src.next() } }
-        }
-    }
+    PageFailSnack(src, scope)
     val cols = adaptiveCols(HomeState.columns.coerceAtMost(4))
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { mutableStateOf(false) }

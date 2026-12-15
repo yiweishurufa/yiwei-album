@@ -399,6 +399,7 @@ internal fun FnPersonScreen(id: Int) {
         )
         onDispose { SelExtra.actions = emptyList() }
     }
+    PageFailSnack(src, scope)
     // 1.7.42：照片骨架也有出口——20 秒还没拿到第一屏就显示「加载超时 · 重试」
     var retryTick by remember { mutableIntStateOf(0) }
     val photosWaited = skeletonWaited(src.photos.isEmpty() && src.loading, src to retryTick)
