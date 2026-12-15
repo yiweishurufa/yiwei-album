@@ -371,10 +371,11 @@ fun FoldersScreen(r: Route.Folders) {
     var total by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    var moreErr by remember { mutableStateOf(false) } // 1.7.104：翻页失败单独记，不再和「子文件夹没读出来」混在一起
     suspend fun more() {
         if (r.path.isEmpty() || loading || (total > 0 && photos.size >= total)) return
         loading = true
-        suspendRunCatching { NasX.folderPhotos(r.path, photos.size, 100) }.onSuccess { (l, t) -> photos.addAll(l); total = t }.onFailure { err = it.message }
+        suspendRunCatching { NasX.folderPhotos(r.path, photos.size, 100) }.onSuccess { (l, t) -> photos.addAll(l); total = t; moreErr = false }.onFailure { err = it.message; moreErr = true }
         loading = false
     }
     var retry by remember { mutableIntStateOf(0) }
@@ -402,8 +403,8 @@ fun FoldersScreen(r: Route.Folders) {
                     if (i >= photos.size - 12) LaunchedEffect(photos.size) { more() }
                     SelCell(photos[i]) { Nav.push(Route.Viewer(photos.toList(), i)) }
                 }
-                if (err != null && photos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "more-failed") {
-                    TextButton(onClick = { err = null; scope.launch { more() } }, modifier = Modifier.fillMaxWidth()) {
+                if (moreErr && photos.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "more-failed") {
+                    TextButton(onClick = { err = null; moreErr = false; scope.launch { more() } }, modifier = Modifier.fillMaxWidth()) {
                         Text("加载更多失败，点此重试", color = C.Sub)
                     }
                 }
