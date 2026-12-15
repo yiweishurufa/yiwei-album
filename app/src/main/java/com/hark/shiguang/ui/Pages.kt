@@ -166,6 +166,8 @@ fun RecycleScreen() {
         } finally { gate.end(t); if (gate.isCurrent(t)) loading = false }
     }
     LaunchedEffect(Unit) { load(true) }
+    // 1.7.101：往下翻页失败以前悄悄停住；已有照片时提示并给「重试」
+    LaunchedEffect(err) { if (err != null && photos.isNotEmpty()) Snack.show("后面的照片没加载出来", "重试") { scope.launch { load(false) } } }
     // 1.6.6 阶段 3：副标题只放数量（选中时是已选数量），30 天规则收进 ⓘ；底部操作栏换主 / 次要按钮并从底部滑入
     Page("回收站", if (sel.isNotEmpty()) "已选 ${sel.size} 项" else if (photos.isNotEmpty()) "${photos.size}${if (more) "+" else ""} 项" else "", actions = {
         if (sel.isEmpty()) InfoDot("删除的照片会在回收站保留 30 天，到期由飞牛自动清除；期间可以恢复。", "回收站")
@@ -310,6 +312,8 @@ fun DuplicatesScreen() {
         } finally { gate.end(t); if (gate.isCurrent(t)) loading = false }
     }
     LaunchedEffect(Unit) { if (cached == null) load(true) }
+    // 1.7.101：往下翻页失败以前悄悄停住；已有内容时提示并给「重试」
+    LaunchedEffect(err) { if (err != null && groups.isNotEmpty()) Snack.show("后面的重复照片没加载出来", "重试") { scope.launch { load(false) } } }
     DisposableEffect(acct) { onDispose { FnRepeatCache.put(acct, groups.toList(), total) } }
     Page("重复照片", if (total > 0) "$total 组" else "", actions = {
         // 1.0.2: no scan button here; 飞牛's repeat check is started together with the AI tab's 整理 (see DiscoverTab)
