@@ -92,6 +92,7 @@ object BgRun {
 
     fun appDetails(c: Context) {
         runCatching { c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { com.hark.shiguang.ui.toast(c, "打不开系统设置页，请手动到 设置 → 应用 → 一维相册 里调整") }
     }
 
     /** Opens the vendor's 自启动 / 后台 page; false when none exists on this ROM (then app details were opened). */
