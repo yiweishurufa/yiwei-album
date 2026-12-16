@@ -132,7 +132,8 @@ object AppUpdate {
         if (System.currentTimeMillis() - last < 12 * 3600_000L) return
         Store.putStr("upd.last", System.currentTimeMillis().toString())
         suspendRunCatching { latest() }.onSuccess { r -> if (r != null && Store.getStr("upd.skip") != r.skipKey) offer = r }
-            .onFailure { Diag.log("UPD", "check failed: ${it.message}") }
+            // 没网时查失败不算「查过了」，否则要等 12 小时才会再自动查
+            .onFailure { Diag.log("UPD", "check failed: ${it.message}"); Store.putStr("upd.last", last.toString()) }
     }
 
     /** From the 关于 row: returns a message for a toast when there is nothing to offer. */
