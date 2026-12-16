@@ -336,6 +336,7 @@ object AppUpdate {
         if (Build.VERSION.SDK_INT >= 26 && !c.packageManager.canRequestPackageInstalls()) {
             android.widget.Toast.makeText(c, "请允许「一维相册」安装应用，返回后再点一次更新", android.widget.Toast.LENGTH_LONG).show()
             runCatching { c.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { android.widget.Toast.makeText(c, "没能打开设置页，请到 系统设置 → 应用 → 一维相册 → 安装未知应用 里允许", android.widget.Toast.LENGTH_LONG).show() }
             return
         }
         val uri = FileProvider.getUriForFile(c, c.packageName + ".files", apk)
