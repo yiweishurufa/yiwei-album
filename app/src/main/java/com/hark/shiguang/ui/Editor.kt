@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -70,11 +71,18 @@ fun EditScreen(p: Photo) {
     val myKey = remember { Nav.topKey() }
     val rotated = remember(src, rot) { src?.let { rotate(it, rot) } }
     LaunchedEffect(rotated, aspect) { rotated?.let { crop = fitAspect(aspect, it.width.toFloat() / it.height) } }
+    // 1.7.108：改过又直接退出会丢掉全部修改——有改动时先问一句（保存中不拦，照旧后台保存）
+    val dirty = !saving && (rot != 0 || bright != 0f || contrast != 1f || aspect != 0 || (rotated != null && crop != RectF(0f, 0f, 1f, 1f)))
+    var askLeave by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = dirty) { askLeave = true }
+    if (askLeave) AppAlertDialog(onDismissRequest = { askLeave = false }, title = { Text("放弃这些修改？") }, text = { Text("还没有保存，退出后修改会丢失。") },
+        confirmButton = { TextButton(onClick = { askLeave = false; Nav.pop() }) { Text("放弃", color = C.Danger) } },
+        dismissButton = { TextButton(onClick = { askLeave = false }) { Text("继续编辑") } })
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             // 1.6.4：与大图同一套 44dp 半透明圆钮；标题 titleMedium；「另存」是主按钮（强调色、按下缩放、≥40dp 高）
-            RoundIcon(KI.close(), bg = Color(0x26FFFFFF), tint = Color.White, size = 44.dp, desc = "关闭") { if (saving) toast(ctx, "正在后台保存，完成后会提示"); Nav.pop() }
+            RoundIcon(KI.close(), bg = Color(0x26FFFFFF), tint = Color.White, size = 44.dp, desc = "关闭") { if (saving) toast(ctx, "正在后台保存，完成后会提示"); if (dirty) askLeave = true else Nav.pop() }
             Text("编辑", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = Space.m).semantics { heading() })
             TextButton(onClick = { rot = 0; bright = 0f; contrast = 1f; aspect = 0; rotated?.let { crop = RectF(0f, 0f, 1f, 1f) } }) { Text("还原", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelLarge) }
             Box(Modifier.pressScale().heightIn(min = 40.dp).clip(RoundedCornerShape(Radius.m)).background(C.Accent).clickable(enabled = !saving && rotated != null, role = androidx.compose.ui.semantics.Role.Button) {
@@ -117,9 +125,9 @@ fun EditScreen(p: Photo) {
             } else Column(Modifier.padding(horizontal = 20.dp)) {
                 val sc = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0x33FFFFFF))
                 Text("亮度  ${(bright * 100).toInt()}", color = Color.White, style = MaterialTheme.typography.labelLarge.merge(Type.num))
-                Slider(bright, { bright = it }, valueRange = -0.6f..0.6f, colors = sc)
+                Slider(bright, { bright = it }, modifier = Modifier.semantics { contentDescription = "亮度" }, valueRange = -0.6f..0.6f, colors = sc)
                 Text("对比度  ${(contrast * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.labelLarge.merge(Type.num))
-                Slider(contrast, { contrast = it }, valueRange = 0.5f..1.6f, colors = sc)
+                Slider(contrast, { contrast = it }, modifier = Modifier.semantics { contentDescription = "对比度" }, valueRange = 0.5f..1.6f, colors = sc)
             }
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 // 工具切换：Kubai 图标，选中 = 白色 + 线性双色，未选 = 60% 白（暗底上强调色对比不够，用明度区分）
