@@ -219,6 +219,10 @@ class MainActivity : ComponentActivity() {
             // 能持久授权的来源（文件选择器等）尽量留住读权限，Activity 销毁后排队的上传和「重试」才不会开流失败
             uris.forEach { u -> runCatching { contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
             i.action = null; Nav.push(Route.Upload(uris))
+        } else if (i.action == android.content.Intent.ACTION_SEND || i.action == android.content.Intent.ACTION_SEND_MULTIPLE) {
+            // 别的应用分享来的内容里没有图片/视频文件（比如只有文字或网址）：以前一声不响，现在说一句
+            i.action = null
+            com.hark.shiguang.ui.toast(this, "没收到可上传的图片或视频，一维相册只能接收照片和视频")
         }
         // 1.0.3 #4: tap on the music notification → the full screen player
         // 1.1.0 deep link: intent extra "tab" = photos / videos / albums / discover / settings / media(movies) / music
